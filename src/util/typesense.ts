@@ -1,10 +1,15 @@
 export interface TypesenseClient {
   collectionExists(name: string): Promise<boolean>
+  getCollection(name: string): Promise<StoredCollection>
+  listCollections(): Promise<StoredCollection[]>
+  listAliases(): Promise<StoredAlias[]>
   createCollection(schema: object): Promise<void>
   deleteCollection(name: string): Promise<void>
   importDocuments(name: string, jsonl: string): Promise<string>
   createKey(spec: KeySpec): Promise<CreatedKey>
   listKeys(): Promise<StoredKey[]>
+  /** `undefined` when the server has no key with this id. */
+  getKey(id: number): Promise<StoredKey | undefined>
   deleteKey(id: number): Promise<void>
   search(name: string, params: Record<string, string>): Promise<SearchResponse>
 }
@@ -21,9 +26,23 @@ export interface CreatedKey {
   value: string
 }
 
+export interface StoredCollection {
+  name: string
+  num_documents: number
+  fields: { name: string; type: string; facet?: boolean; optional?: boolean; index?: boolean }[]
+  default_sorting_field?: string
+}
+
+export interface StoredAlias {
+  name: string
+  collection_name: string
+}
+
 export interface StoredKey {
   id: number
   description: string
+  actions?: string[]
+  collections?: string[]
 }
 
 export interface SearchResponse {
@@ -53,6 +72,9 @@ const REQUEST_TIMEOUT_MS = 60_000
  */
 export function createTypesenseClient(baseUrl: string, apiKey: string): TypesenseClient {
   const root = baseUrl.replace(/\/+$/, '')
+  // fetch quotes a header value it refuses in its error, and the CLI prints errors.
+  const redact = (message: string) =>
+    apiKey === '' ? message : message.split(apiKey).join('<api key>')
 
   async function request(
     method: string,
@@ -69,12 +91,17 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
         },
         body: options.body,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        // A redirect to another host would carry the key header with it: fetch
+        // strips only Authorization. Typesense never redirects, so refuse them.
+        redirect: 'error',
       })
     } catch (error) {
       throw new TypesenseError(
-        `Could not reach Typesense at ${root}${path}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        redact(
+          `Could not reach Typesense at ${root}${path}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        ),
         0,
       )
     }
@@ -82,7 +109,7 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
     const text = await response.text()
     if (!response.ok && !(options.allow404 === true && response.status === 404)) {
       throw new TypesenseError(
-        `Typesense replied ${response.status} to ${method} ${path}: ${text.slice(0, 300)}`,
+        redact(`Typesense replied ${response.status} to ${method} ${path}: ${text.slice(0, 300)}`),
         response.status,
       )
     }
@@ -104,6 +131,19 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
         allow404: true,
       })
       return status === 200
+    },
+
+    async getCollection(name) {
+      return requestJson<StoredCollection>('GET', `/collections/${encodeURIComponent(name)}`)
+    },
+
+    async listCollections() {
+      return requestJson<StoredCollection[]>('GET', '/collections')
+    },
+
+    async listAliases() {
+      const { aliases } = await requestJson<{ aliases?: StoredAlias[] }>('GET', '/aliases')
+      return aliases ?? []
     },
 
     async createCollection(schema) {
@@ -137,6 +177,11 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
     async listKeys() {
       const { keys } = await requestJson<{ keys: StoredKey[] }>('GET', '/keys')
       return keys ?? []
+    },
+
+    async getKey(id) {
+      const { status, text } = await request('GET', `/keys/${id}`, { allow404: true })
+      return status === 404 ? undefined : (JSON.parse(text) as StoredKey)
     },
 
     async deleteKey(id) {

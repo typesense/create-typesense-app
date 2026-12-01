@@ -6,39 +6,39 @@ export const SEARCH_KEY_DESCRIPTION = 'create-typesense-app search-only key'
 /**
  * The whole point of the project, in one object.
  *
- * `documents:search` on exactly one collection. This key can read search results
- * and nothing else: it cannot write documents, drop the collection, or mint
- * further keys. It is the only key that ever reaches the browser.
+ * `documents:search` on exactly the given collections. This key can read search
+ * results and nothing else: it cannot write documents, drop a collection, or
+ * mint further keys. It is the only key that ever reaches the browser.
  */
-export function searchOnlyKeySpec(collection: string): KeySpec {
-  return {
-    description: SEARCH_KEY_DESCRIPTION,
-    actions: ['documents:search'],
-    collections: [collection],
-  }
+export function searchOnlyKeySpec(
+  collections: string[],
+  description = SEARCH_KEY_DESCRIPTION,
+): KeySpec {
+  return { description, actions: ['documents:search'], collections }
 }
 
 /**
- * Creates the browser-safe key, replacing any this CLI made earlier.
+ * Creates the browser-safe key, then deletes any key with the same description,
+ * which an earlier run made. For a server that one project owns, such as the
+ * local one; an existing server's key is replaced by id instead.
  *
  * Typesense returns a key's value only at creation time, so a previous key cannot
- * be recovered and reused — it has to be replaced. Deleting our own tagged keys
- * first keeps a re-run from piling up a new key every time.
+ * be recovered and reused — it has to be replaced. The new key comes first, so a
+ * failed creation leaves the old key working.
  */
 export async function createSearchOnlyKey(
   client: TypesenseClient,
-  collection: string,
+  collections: string[],
+  description = SEARCH_KEY_DESCRIPTION,
 ): Promise<string> {
-  const existing = await client.listKeys()
-  for (const key of existing) {
-    if (key.description === SEARCH_KEY_DESCRIPTION) {
-      await client.deleteKey(key.id)
-    }
-  }
-
-  const created = await client.createKey(searchOnlyKeySpec(collection))
+  const created = await client.createKey(searchOnlyKeySpec(collections, description))
   if (typeof created.value !== 'string' || created.value === '') {
     throw new Error('Typesense created a key but returned no value for it.')
+  }
+  for (const key of await client.listKeys()) {
+    if (key.description === description && key.id !== created.id) {
+      await client.deleteKey(key.id)
+    }
   }
   return created.value
 }

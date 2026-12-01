@@ -9,6 +9,7 @@ import {
   TYPESENSE_IMAGE,
 } from './constants.js'
 import type { ProjectConfig } from './config.js'
+import { packageName } from './templates.js'
 
 const LABEL_WIDTH = 13
 
@@ -38,7 +39,8 @@ function describeServer(config: ProjectConfig): string {
  * on it.
  */
 export function summaryLines(config: ProjectConfig): string[] {
-  const { template } = config
+  const { template, server } = config
+  const local = server.kind === 'docker'
 
   return [
     row('Directory', config.targetDir),
@@ -46,22 +48,35 @@ export function summaryLines(config: ProjectConfig): string[] {
     row('Server', describeServer(config)),
     row(
       'Collection',
-      config.dataset === 'books'
+      local
         ? `"${COLLECTION_NAME}" + ${DATASET_APPROX_COUNT} titles (downloaded)`
-        : 'none (empty — bring your own JSON)',
+        : `${
+            server.collections.length > 0
+              ? server.collections.map((name) => `"${name}"`).join(', ')
+              : 'every collection and alias on the server'
+          } ${pc.dim('(the CLI creates a search-only key)')}`,
     ),
-    row('Install', template.deps.join(', ')),
+    row('Install', template.deps.map(packageName).join(', ')),
     '',
     row('Env file', path.join(config.projectName, template.env.file)),
     row(
       '  browser',
       PUBLIC_ENV_VARS.map((name) => `${template.env.publicPrefix}${name}`).join('\n'),
     ),
-    row('  server', `${PRIVATE_ENV_VARS.join(', ')} ${pc.dim('(admin — never prefixed)')}`),
+    // An existing server's admin key is used for the run only, never written.
+    ...(local ? [row('  server', `${ADMIN_KEY_VAR} ${pc.dim('(admin — never prefixed)')}`)] : []),
   ]
 }
 
 export function nextStepsLines(config: ProjectConfig): string[] {
+  if (config.server.kind === 'byo') {
+    return [
+      `cd ${config.projectName}`,
+      `${config.template.devCommand}${pc.dim(`   # ${config.template.devUrl}`)}`,
+      '',
+      pc.dim('Change what the page searches and shows in typesense.config.json.'),
+    ]
+  }
   return [
     `cd ${config.projectName}`,
     `${config.template.devCommand}${pc.dim(`   # ${config.template.devUrl} — type "hary potr"`)}`,
@@ -73,8 +88,9 @@ export function nextStepsLines(config: ProjectConfig): string[] {
 }
 
 /**
- * Guard rail for the hard rule in CLAUDE.md, enforced at runtime as well as in
- * tests: nothing on the browser-visible list may also be on the secret list.
+ * Guard rail for the hard rule that the admin key never reaches the browser,
+ * enforced at runtime as well as in tests: nothing on the browser-visible list
+ * may also be on the secret list.
  */
 export function assertAdminKeyNeverPublic(publicPrefix: string): void {
   const offenders = PUBLIC_ENV_VARS.filter((name) =>

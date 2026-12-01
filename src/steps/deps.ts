@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { execa } from 'execa'
-import type { TemplateManifest } from '../templates.js'
+import { packageName, type TemplateManifest } from '../templates.js'
 
 export interface InstallOptions {
   onStep?: (message: string) => void
@@ -26,11 +26,14 @@ export function installPlan(deps: string[], devDeps: string[]): InstallStep[] {
   if (devDeps.length > 0) {
     steps.push({
       args: ['install', '--save-dev', ...devDeps],
-      description: `Installing ${devDeps.join(', ')}`,
+      description: `Installing ${devDeps.map(packageName).join(', ')}`,
     })
   }
   if (deps.length > 0) {
-    steps.push({ args: ['install', ...deps], description: `Installing ${deps.join(', ')}` })
+    steps.push({
+      args: ['install', ...deps],
+      description: `Installing ${deps.map(packageName).join(', ')}`,
+    })
   }
   return steps
 }
@@ -94,7 +97,7 @@ export async function addPackageScripts(
 }
 
 /**
- * Scripts added alongside the framework's own (PLAN.md §6).
+ * Scripts added alongside the framework's own.
  *
  * The two docker commands are framework-agnostic and need no flags, because the
  * generated compose file uses no variable substitution. Only the seed runner is

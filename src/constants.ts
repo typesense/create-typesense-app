@@ -6,12 +6,12 @@
 
 export const DEFAULT_PROJECT_NAME = 'my-search-app'
 
-/** Pinned deliberately — see PLAN.md §9. v30 reshaped synonyms and curation. */
+/** Pinned deliberately: a new major can change the API, as v30 did for synonyms and curation. */
 export const TYPESENSE_IMAGE = 'typesense/typesense:30.2'
 
 export const DEFAULT_PORT = 8108
 
-/** v1 is single-collection by design (PLAN.md §2). */
+/** The collection a local server creates for the books sample. */
 export const COLLECTION_NAME = 'books'
 
 /**
@@ -39,7 +39,7 @@ export const DATASET_APPROX_COUNT = '~10k'
 export const DEMO_QUERY_BY = 'title,authors'
 
 /**
- * The one facet the demo UI shows (PLAN.md §6).
+ * The one facet the books demo shows.
  *
  * `authors` rather than genres: the official dataset carries no genre field, and
  * inventing one would mean fabricating metadata for real books.
@@ -49,7 +49,7 @@ export const DEMO_FACET_BY = 'authors'
 /** The misspelling the whole project is built to answer. */
 export const TYPO_DEMO_QUERY = 'hary potr'
 
-/** Written to the project dir to make re-runs resumable (PLAN.md §7). */
+/** Written to the project dir to make re-runs resumable. */
 export const STATE_FILE = '.create-typesense-app.json'
 
 // --- Env variable names -----------------------------------------------------
@@ -63,6 +63,13 @@ export const PORT_VAR = 'TYPESENSE_PORT'
 export const PROTOCOL_VAR = 'TYPESENSE_PROTOCOL'
 export const COLLECTION_VAR = 'TYPESENSE_COLLECTION'
 export const SEARCH_KEY_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY'
+
+/**
+ * The id of the search-only key the CLI created on an existing server. A re-run
+ * revokes exactly this key, never one it only guesses is its own by description.
+ * Not a secret, but the browser has no use for it.
+ */
+export const SEARCH_KEY_ID_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY_ID'
 
 /**
  * Named exactly what the Typesense server reads from its own environment.
@@ -84,4 +91,4 @@ export const PUBLIC_ENV_VARS = [
 ] as const
 
 /** Never prefixed. Read only by `scripts/seed.ts` and by this CLI. */
-export const PRIVATE_ENV_VARS = [ADMIN_KEY_VAR] as const
+export const PRIVATE_ENV_VARS = [ADMIN_KEY_VAR, SEARCH_KEY_ID_VAR] as const
