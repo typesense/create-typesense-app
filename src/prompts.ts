@@ -16,6 +16,7 @@ import { validateServerUrl } from './cli.js'
 import { COMPOSE_FILE } from './steps/compose.js'
 import {
   adminKeyNeeds,
+  adminKeyProblem,
   checkAdminKey,
   inspectExistingServer,
   KeyRefusedError,
@@ -287,7 +288,7 @@ async function checkKey(
 
 /** The key prompt's check. */
 export function validateAdminKey(value: string | undefined): string | undefined {
-  return (value ?? '').trim() === '' ? "Paste the server's admin key." : undefined
+  return adminKeyProblem((value ?? '').trim())
 }
 
 async function askAdminKey(): Promise<string> {

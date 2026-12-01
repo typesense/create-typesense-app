@@ -12,6 +12,7 @@ import {
   writeEnvFile,
 } from '../src/steps/env.js'
 import {
+  adminKeyProblem,
   createBrowserKey,
   inspectExistingServer,
   KeyRefusedError,
@@ -219,6 +220,13 @@ describe('an existing server', () => {
     expect(await readFile(path.join(targetDir, 'typesense.config.json'), 'utf8')).not.toContain(
       ADMIN,
     )
+  })
+
+  it('refuses a pasted key with more than the key in it, without repeating the key', () => {
+    const problem = adminKeyProblem('abc123\n# prod admin key')
+    expect(problem).toMatch(/line break/)
+    expect(problem).not.toContain('abc123')
+    expect(adminKeyProblem('abc123')).toBeUndefined()
   })
 
   it('refuses a name that Typesense would read as a pattern in the key', async () => {

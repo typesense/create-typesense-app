@@ -48,6 +48,20 @@ export function adminKeyNeeds(): string {
 }
 
 /**
+ * Why a pasted admin key cannot be one, or `undefined`. A key is one line of
+ * printable ASCII: anything else is a paste with more than the key in it, and
+ * fetch would quote the whole value, key included, in its error.
+ * The message never contains the key.
+ */
+export function adminKeyProblem(value: string): string | undefined {
+  if (value === '') return "Paste the server's admin key."
+  if (/[^\x21-\x7e]/.test(value)) {
+    return 'The key has a space, a line break or a character that an API key never has. Give the key alone.'
+  }
+  return undefined
+}
+
+/**
  * A key the CLI cannot use, as opposed to a server that does not answer. The
  * prompt shows the message and asks for the key again.
  */

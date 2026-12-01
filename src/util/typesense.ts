@@ -68,6 +68,9 @@ const REQUEST_TIMEOUT_MS = 60_000
  */
 export function createTypesenseClient(baseUrl: string, apiKey: string): TypesenseClient {
   const root = baseUrl.replace(/\/+$/, '')
+  // fetch quotes a header value it refuses in its error, and the CLI prints errors.
+  const redact = (message: string) =>
+    apiKey === '' ? message : message.split(apiKey).join('<api key>')
 
   async function request(
     method: string,
@@ -90,9 +93,11 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
       })
     } catch (error) {
       throw new TypesenseError(
-        `Could not reach Typesense at ${root}${path}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        redact(
+          `Could not reach Typesense at ${root}${path}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        ),
         0,
       )
     }
@@ -100,7 +105,7 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
     const text = await response.text()
     if (!response.ok && !(options.allow404 === true && response.status === 404)) {
       throw new TypesenseError(
-        `Typesense replied ${response.status} to ${method} ${path}: ${text.slice(0, 300)}`,
+        redact(`Typesense replied ${response.status} to ${method} ${path}: ${text.slice(0, 300)}`),
         response.status,
       )
     }

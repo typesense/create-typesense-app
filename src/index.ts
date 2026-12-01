@@ -14,6 +14,7 @@ import { runDevServer } from './steps/devServer.js'
 import { applyOverlay, removeSuperseded } from './steps/overlay.js'
 import { readEnvFile } from './steps/env.js'
 import {
+  adminKeyProblem,
   type BrowserKey,
   createBrowserKey,
   type ExistingServerResult,
@@ -75,6 +76,21 @@ async function main(): Promise<number> {
     return 1
   }
 
+  // An existing server's admin key. Never a flag value: that would land in shell
+  // history and CI logs.
+  const adminKey = cli.apiKeyStdin
+    ? readFileSync(0, 'utf8').trim()
+    : process.env[ADMIN_KEY_VAR]?.trim() || undefined
+  // Taken out of the environment before the first child process: `docker`, the
+  // scaffolder, `npm install` scripts and the dev server would all inherit it,
+  // and none of them needs the key.
+  delete process.env[ADMIN_KEY_VAR]
+  const keyProblem = adminKey === undefined ? undefined : adminKeyProblem(adminKey)
+  if (keyProblem !== undefined) {
+    process.stderr.write(`${pc.red('✖')} ${keyProblem}\n`)
+    return 1
+  }
+
   intro(pc.bgCyan(pc.black(' create-typesense-app ')))
 
   // Detect Docker up front — in parallel with loading manifests,
@@ -90,15 +106,8 @@ async function main(): Promise<number> {
     port: cli.port,
     serverUrl: cli.serverUrl,
     collections: cli.collections,
-    // An existing server's admin key. Never a flag value: that would land in shell
-    // history and CI logs.
-    adminKey: cli.apiKeyStdin
-      ? readFileSync(0, 'utf8').trim()
-      : process.env[ADMIN_KEY_VAR]?.trim() || undefined,
+    adminKey,
   }
-  // Taken out of the environment once read: the scaffolder, `npm install` scripts
-  // and the dev server all inherit it, and none of them needs the key.
-  delete process.env[ADMIN_KEY_VAR]
 
   let config: ProjectConfig
   try {
