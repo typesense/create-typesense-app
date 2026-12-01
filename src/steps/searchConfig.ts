@@ -20,7 +20,23 @@ export interface SearchConfigFile {
 }
 
 const TEXT_TYPES = new Set(['string', 'string[]'])
-const IMAGE_NAME = /image|thumbnail|photo/i
+/** Whole words in a field name that mark an image: `image_url` and `coverImage` match, `photographer` does not. */
+const IMAGE_WORDS = new Set([
+  'image',
+  'images',
+  'img',
+  'thumbnail',
+  'thumb',
+  'photo',
+  'picture',
+  'pic',
+  'cover',
+  'poster',
+  'avatar',
+  'logo',
+])
+/** A link the page can put in `<img src>`: an http(s) URL, a site path, or a file with an image extension. */
+const IMAGE_LINK = /^(https?:\/\/|\/)\S+$|\.(avif|gif|jpe?g|png|svg|webp)(\?\S*)?$/i
 const TITLE_NAME = /title|name/i
 
 export type SearchField = CollectionSchema['fields'][number]
@@ -65,16 +81,55 @@ export function mergeFields(schema: SearchField[], sampled: SearchField[]): Sear
   ]
 }
 
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+}
+
+/**
+ * The image field, guessed strictly: a whole image word in its name, and, when
+ * sample documents are given, every sampled value a link the page can show. It
+ * is never the only text field, which the page needs as the title. The review
+ * prompt shows the guess, and the developer can change it there.
+ */
+function guessImage(
+  fields: SearchField[],
+  samples: Record<string, unknown>[],
+): SearchField | undefined {
+  const searchable = (field: SearchField) => TEXT_TYPES.has(field.type) && field.index !== false
+  return fields.find((field) => {
+    if (field.type !== 'string' || !nameWords(field.name).some((word) => IMAGE_WORDS.has(word))) {
+      return false
+    }
+    if (samples.length > 0) {
+      const values = samples
+        .map((document) => document[field.name])
+        .filter((value) => value !== undefined && value !== null && value !== '')
+      const links = values.every(
+        (value) => typeof value === 'string' && IMAGE_LINK.test(value.trim()),
+      )
+      if (values.length === 0 || !links) return false
+    }
+    return fields.some((other) => other !== field && searchable(other))
+  })
+}
+
 /**
  * Derives the search config from a schema's fields; the caller may have merged
- * sampled ones in first.
+ * sampled ones in first. `samples` are documents from the collection, used to
+ * confirm the image field.
  *
  * Only text fields become facets: a numeric facet needs a range widget, and as a
  * plain list `ratings_count` would offer thousands of one-document values.
  */
-export function inferSearchConfig(schema: CollectionSchema): SearchConfig {
+export function inferSearchConfig(
+  schema: CollectionSchema,
+  samples: Record<string, unknown>[] = [],
+): SearchConfig {
   const fields = schema.fields.filter((field) => field.name !== '.*')
-  const image = fields.find((field) => field.type === 'string' && IMAGE_NAME.test(field.name))
+  const image = guessImage(fields, samples)
   const text = fields.filter(
     (field) => TEXT_TYPES.has(field.type) && field.index !== false && field !== image,
   )

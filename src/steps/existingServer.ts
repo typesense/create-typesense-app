@@ -208,13 +208,14 @@ async function inspectCollection(
   })
   // Inferred here, so a collection with nothing to search is refused before the scaffold.
   const { hits } = await client.search(name, { q: '*', per_page: '10' })
-  const fields = mergeFields(schema.fields, fieldsFromDocuments(hits.map((hit) => hit.document)))
+  const samples = hits.map((hit) => hit.document)
+  const fields = mergeFields(schema.fields, fieldsFromDocuments(samples))
   return {
     name,
     documents: schema.num_documents,
     schema,
     fields,
-    search: inferSearchConfig({ name, fields }),
+    search: inferSearchConfig({ name, fields }, samples),
   }
 }
 

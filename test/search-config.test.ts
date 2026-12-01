@@ -46,6 +46,25 @@ describe('the inferred search config', () => {
     })
   })
 
+  it('guesses the image only from a whole image word and values that are links', () => {
+    const fields = [
+      { name: 'photographer', type: 'string' },
+      { name: 'cover_letter', type: 'string' },
+      { name: 'imageUrl', type: 'string' },
+    ]
+    const samples = [
+      { photographer: 'Ansel Adams', cover_letter: 'Dear editor', imageUrl: 'https://x.test/a' },
+    ]
+    expect(inferSearchConfig({ name: 'credits', fields }, samples)).toMatchObject({
+      title: 'photographer',
+      image: 'imageUrl',
+    })
+    // Never the only text field: the page needs it as the title.
+    expect(
+      inferSearchConfig({ name: 'pics', fields: [{ name: 'photo', type: 'string' }] }).image,
+    ).toBeNull()
+  })
+
   it('refuses a collection with no text field to search', () => {
     expect(() =>
       inferSearchConfig({ name: 'numbers', fields: [{ name: 'n', type: 'int32' }] }),
