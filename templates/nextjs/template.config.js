@@ -6,11 +6,11 @@ export default {
   id: 'nextjs',
   name: 'Next.js + react-instantsearch',
   scaffold:
-    'npx --yes create-next-app@latest {{dir}} --ts --app --eslint --no-tailwind --no-src-dir --no-import-alias --yes --skip-install',
-  deps: ['typesense', 'typesense-instantsearch-adapter', 'react-instantsearch'],
+    'npx --yes create-next-app@16.4.6 {{dir}} --ts --app --eslint --no-tailwind --no-src-dir --no-import-alias --yes --skip-install',
+  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'react-instantsearch@7.55.1'],
   // Runs scripts/seed.ts. Node's own TypeScript support is too new to rely on
   // across the Node versions this package supports.
-  devDeps: ['tsx'],
+  devDeps: ['tsx@4.23.15'],
   env: {
     file: '.env.local',
     publicPrefix: 'NEXT_PUBLIC_',

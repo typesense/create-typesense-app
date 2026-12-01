@@ -8,11 +8,16 @@ export default {
 
   // create-vite does not install dependencies, so there is no flag to skip:
   // the dependency step is the only install.
-  scaffold: 'npm create vite@latest {{dir}} -- --template vue-ts',
+  scaffold: 'npm create vite@9.3.4 {{dir}} -- --template vue-ts',
 
   // vue-instantsearch brings instantsearch.js itself; it is listed because
   // src/App.vue imports its types, which should not rely on hoisting.
-  deps: ['typesense', 'typesense-instantsearch-adapter', 'vue-instantsearch', 'instantsearch.js'],
+  deps: [
+    'typesense@3.3.0',
+    'typesense-instantsearch-adapter@3.0.4',
+    'vue-instantsearch@4.33.1',
+    'instantsearch.js@4.123.1',
+  ],
   // Nothing extra: the seed script is plain JS, so Node runs it directly.
   devDeps: [],
 

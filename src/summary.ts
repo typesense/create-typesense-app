@@ -9,6 +9,7 @@ import {
   TYPESENSE_IMAGE,
 } from './constants.js'
 import type { ProjectConfig } from './config.js'
+import { packageName } from './templates.js'
 
 const LABEL_WIDTH = 13
 
@@ -55,7 +56,7 @@ export function summaryLines(config: ProjectConfig): string[] {
               : 'every collection and alias on the server'
           } ${pc.dim('(the CLI creates a search-only key)')}`,
     ),
-    row('Install', template.deps.join(', ')),
+    row('Install', template.deps.map(packageName).join(', ')),
     '',
     row('Env file', path.join(config.projectName, template.env.file)),
     row(

@@ -10,8 +10,10 @@ Docker. The rules that a template meets are in the
 2. Create `templates/<id>/` with a `template.config.js` and a `files/`
    directory. Use a lowercase kebab-case id.
 3. Write the manifest. Take the `scaffold` command from step 1, add the flag
-   that skips the generator's install, and use `{{dir}}` for the directory. If
-   `npm install` failed in step 1, pin the fix in `devDeps`.
+   that skips the generator's install, and use `{{dir}}` for the directory.
+   Replace `@latest` with the generator's current version, and give every
+   package in `deps` and `devDeps` an exact version. If `npm install` failed in
+   step 1, pin the fix in `devDeps`.
 4. Write the overlay. Start from the template whose framework is closest to
    yours. Read field names only from `typesense.config.json`.
 5. List the starter files that the overlay replaces in `remove`.
@@ -49,6 +51,8 @@ stops the push if it fails.
 ## Checking every template
 
 GitHub Actions runs `npm run check` only, not the end-to-end check. The
-maintainer runs step 7 for every template on a schedule. Each run uses the
-latest version of each framework's generator, so it finds an upstream breaking
-change before a user does.
+maintainer runs step 7 for every template on a schedule.
+
+Every generator and package is pinned to an exact version, and the manifest
+check refuses `@latest`. To move a template to a newer version, change the
+version in its `template.config.js`, then run step 7 for that template.

@@ -41,9 +41,9 @@ instead of being ignored. A new field needs an entry in `MANIFEST_KEYS` and in t
 |---|---|---|
 | `id` | string | Lowercase kebab-case. Equals the directory name. |
 | `name` | string | Shown in the framework prompt and the CLI's summary. |
-| `scaffold` | string | The command that creates the base project. Must contain `{{dir}}`. |
-| `deps` | string[] | Runtime dependencies, installed with `npm install`. Not empty. |
-| `devDeps` | string[] | Optional. Installed with `--save-dev`, before `deps`. |
+| `scaffold` | string | The command that creates the base project. Must contain `{{dir}}`, and run the generator at an exact version. |
+| `deps` | string[] | Runtime dependencies, installed with `npm install`. Not empty. Each one at an exact version, like `typesense@3.3.0`. |
+| `devDeps` | string[] | Optional. Installed with `--save-dev`, before `deps`. Each one at an exact version. |
 | `env.file` | string | The env file that the framework reads, for example `.env.local`. Relative, no `..`. |
 | `env.publicPrefix` | string | The prefix that makes a variable visible to the browser. SCREAMING_SNAKE_CASE, ends with `_`. |
 | `seedCommand` | string | The command for `npm run seed`. Names the runner from `devDeps` if it needs one. |
@@ -54,7 +54,9 @@ instead of being ignored. A new field needs an entry in `MANIFEST_KEYS` and in t
 
 ### `scaffold`
 
-`scaffold` runs the framework's own generator at `@latest`.
+`scaffold` runs the framework's own generator at an exact version, for example
+`npm create vite@9.3.4`. `@latest` is refused: a new release of a generator can
+change the starter and break the overlay, as create-vite 9.4.0 did to Solid.
 
 - The CLI splits the command into arguments before it puts in `{{dir}}`. A
   directory name with spaces stays one argument.
@@ -74,7 +76,7 @@ instead of being ignored. A new field needs an entry in `MANIFEST_KEYS` and in t
 before anything else resolves. create-vite's `qwik` starter pins `vite@^8`,
 while `@builder.io/qwik` declares the peer `vite@">=5 <8"`. A plain
 `npm install` on that starter fails with `ERESOLVE`. The `qwik` manifest pins
-`vite@^7` in `devDeps` to fix it.
+`vite@7.3.8` in `devDeps` to fix it.
 
 ### `env.publicPrefix`
 

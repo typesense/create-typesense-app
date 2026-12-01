@@ -169,16 +169,39 @@ function validateEnv(raw: unknown, source: string): TemplateEnv {
   return { file, publicPrefix }
 }
 
+/**
+ * A package with an exact version, such as `typesense@3.3.0`. Every project the
+ * CLI makes then installs what the end-to-end check tested, not whatever was
+ * published since.
+ */
+const EXACT_PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*@\d+\.\d+\.\d+$/
+
+/** `typesense@3.3.0` → `typesense`, `@angular/cli@22.3.0` → `@angular/cli`. For display. */
+export function packageName(dep: string): string {
+  const at = dep.lastIndexOf('@')
+  return at > 0 ? dep.slice(0, at) : dep
+}
+
+function validatePackages(raw: unknown[], key: string, source: string): string[] {
+  return raw.map((dep, index) => {
+    if (typeof dep !== 'string' || dep.trim() === '') {
+      throw new TemplateManifestError(source, `"${key}[${index}]" must be a non-empty string`)
+    }
+    if (!EXACT_PACKAGE.test(dep)) {
+      throw new TemplateManifestError(
+        source,
+        `"${key}[${index}]" must name an exact version, like typesense@3.3.0, got "${dep}"`,
+      )
+    }
+    return dep
+  })
+}
+
 function validateDeps(raw: unknown, source: string): string[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new TemplateManifestError(source, '"deps" must be a non-empty array')
   }
-  return raw.map((dep, index) => {
-    if (typeof dep !== 'string' || dep.trim() === '') {
-      throw new TemplateManifestError(source, `"deps[${index}]" must be a non-empty string`)
-    }
-    return dep
-  })
+  return validatePackages(raw, 'deps', source)
 }
 
 /** Optional: most templates supersede nothing. Same path guard as `files`. */
@@ -201,12 +224,7 @@ function validateDevDeps(raw: unknown, source: string): string[] {
   if (!Array.isArray(raw)) {
     throw new TemplateManifestError(source, '"devDeps" must be an array when present')
   }
-  return raw.map((dep, index) => {
-    if (typeof dep !== 'string' || dep.trim() === '') {
-      throw new TemplateManifestError(source, `"devDeps[${index}]" must be a non-empty string`)
-    }
-    return dep
-  })
+  return validatePackages(raw, 'devDeps', source)
 }
 
 /**
@@ -229,6 +247,13 @@ export function validateManifest(raw: unknown, source: string): TemplateManifest
     throw new TemplateManifestError(
       source,
       '"scaffold" must contain the {{dir}} placeholder, or the base project lands in the wrong directory',
+    )
+  }
+  // `@latest` would scaffold whatever the framework published last, untested.
+  if (!scaffold.split(/\s+/).some((word) => EXACT_PACKAGE.test(word))) {
+    throw new TemplateManifestError(
+      source,
+      `"scaffold" must run the generator at an exact version, like create-vite@9.3.4, got "${scaffold}"`,
     )
   }
 

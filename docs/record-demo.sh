@@ -48,7 +48,7 @@ export PATH="$shim:$PATH"
 # Once published: delete this block, and the real command records as-is.
 #
 # The shim must intercept ONLY its own package. The CLI shells out to
-# `npx --yes create-next-app@latest` to scaffold, and an unconditional shim
+# `npx --yes create-next-app@<version>` to scaffold, and an unconditional shim
 # swallows that too, sending create-next-app's flags back into this CLI.
 real_npx="$(command -v npx)"
 cat > "$shim/npx" <<SHIM

@@ -9,10 +9,10 @@ export default {
   // No SSR: the search runs in the browser, and a server render would only show
   // an empty page before it. --routing false: one page reads ?collection= instead.
   scaffold:
-    'npx --yes @angular/cli@latest new {{dir}} --defaults --skip-install --skip-git --no-ssr --style css --routing false --ai-config none --interactive false',
+    'npx --yes @angular/cli@22.3.0 new {{dir}} --defaults --skip-install --skip-git --no-ssr --style css --routing false --ai-config none --interactive false',
 
   // angular-instantsearch is deprecated; the plain library's connectors feed signals.
-  deps: ['typesense', 'typesense-instantsearch-adapter', 'instantsearch.js'],
+  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'instantsearch.js@4.123.1'],
   // Nothing extra: the seed script is plain JS, so Node runs it directly. It is
   // .mjs because the Angular starter's package.json is not "type": "module".
   devDeps: [],

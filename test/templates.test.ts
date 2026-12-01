@@ -5,6 +5,7 @@ import { templatesDir } from '../src/paths.js'
 import {
   DEFAULT_TEMPLATE_ID,
   loadTemplates,
+  packageName,
   TemplateManifestError,
   validateManifest,
 } from '../src/templates.js'
@@ -14,8 +15,8 @@ import {
 const valid = {
   id: 'my-framework',
   name: 'My framework',
-  scaffold: 'npm create my-framework@latest {{dir}}',
-  deps: ['typesense'],
+  scaffold: 'npm create my-framework@1.2.3 {{dir}}',
+  deps: ['typesense@3.3.0'],
   env: { file: '.env', publicPrefix: 'VITE_' },
   seedCommand: 'node scripts/seed.js',
   files: 'files/',
@@ -48,6 +49,12 @@ describe('the template manifest', () => {
     ],
     ['a remove path outside the project', { ...valid, remove: ['../outside'] }, /\.\./],
     ['an empty deps list', { ...valid, deps: [] }, /deps/],
+    [
+      'a generator at @latest, which scaffolds whatever was published last',
+      { ...valid, scaffold: 'npm create my-framework@latest {{dir}}' },
+      /exact version/,
+    ],
+    ['a package without an exact version', { ...valid, devDeps: ['tsx@^4'] }, /exact version/],
     ['a devUrl that is not http', { ...valid, devUrl: 'ftp://localhost' }, /devUrl/],
     ['an id that is not kebab-case', { ...valid, id: 'My_Framework' }, /kebab-case/],
   ])('rejects %s', (_case, manifest, message) => {
@@ -93,7 +100,7 @@ describe('the bundled templates', async () => {
 
       expect(files, `the overlay has no ${script}`).toContain(script)
       if (runner !== 'node')
-        expect(template.devDeps, `${runner} is not installed`).toContain(runner)
+        expect(template.devDeps.map(packageName), `${runner} is not installed`).toContain(runner)
       // The CLI copies the overlay first, then deletes `remove`.
       const clashes = template.remove.filter((removed) =>
         files.some((file) => file === removed || file.startsWith(`${removed}/`)),

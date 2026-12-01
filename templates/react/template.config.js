@@ -8,12 +8,12 @@ export default {
 
   // create-vite does not install dependencies, so there is no flag to skip:
   // the dependency step is the only install.
-  scaffold: 'npm create vite@latest {{dir}} -- --template react-ts',
+  scaffold: 'npm create vite@9.3.4 {{dir}} -- --template react-ts',
 
-  deps: ['typesense', 'typesense-instantsearch-adapter', 'react-instantsearch'],
+  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'react-instantsearch@7.55.1'],
   // Runs scripts/seed.ts. Node's own TypeScript support is too new to rely on
   // across the Node versions this package supports.
-  devDeps: ['tsx'],
+  devDeps: ['tsx@4.23.15'],
 
   env: {
     file: '.env',

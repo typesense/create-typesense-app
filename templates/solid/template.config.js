@@ -8,9 +8,9 @@ export default {
 
   // create-vite does not install dependencies, so there is no flag to skip:
   // the dependency step is the only install.
-  scaffold: 'npm create vite@latest {{dir}} -- --template solid',
+  scaffold: 'npm create vite@9.3.4 {{dir}} -- --template solid',
 
-  deps: ['typesense', 'typesense-instantsearch-adapter', 'instantsearch.js'],
+  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'instantsearch.js@4.123.1'],
   // Nothing extra: the seed script is plain JS, so Node runs it directly.
   devDeps: [],
 

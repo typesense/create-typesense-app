@@ -23,15 +23,15 @@ describe('the import result', () => {
 describe('the scaffold command', () => {
   it('keeps a directory name with spaces as one argument', () => {
     expect(
-      buildScaffoldCommand('npm create vite@latest {{dir}} -- --template vanilla', 'my app'),
+      buildScaffoldCommand('npm create vite@9.3.4 {{dir}} -- --template vanilla', 'my app'),
     ).toEqual({
       command: 'npm',
-      args: ['create', 'vite@latest', 'my app', '--', '--template', 'vanilla'],
+      args: ['create', 'vite@9.3.4', 'my app', '--', '--template', 'vanilla'],
     })
   })
 
   it('refuses a command without the {{dir}} placeholder', () => {
-    expect(() => buildScaffoldCommand('npm create vite@latest', 'app')).toThrow(/\{\{dir\}\}/)
+    expect(() => buildScaffoldCommand('npm create vite@9.3.4', 'app')).toThrow(/\{\{dir\}\}/)
   })
 
   it('passes a bare directory name and runs in the parent directory', async () => {
