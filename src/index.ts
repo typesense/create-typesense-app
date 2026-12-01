@@ -3,7 +3,7 @@ import path from 'node:path'
 import { intro, log, note, outro, spinner } from '@clack/prompts'
 import pc from 'picocolors'
 import { USAGE, isInteractive, parseCliArgs, type CliArgs } from './cli.js'
-import { ADMIN_KEY_VAR, SEARCH_KEY_ID_VAR } from './constants.js'
+import { ADMIN_KEY_VAR } from './constants.js'
 import type { ProjectConfig } from './config.js'
 import { readPackageVersion, templatesDir } from './paths.js'
 import { resolveDefaults, reviewSearchConfig, runPrompts, settleLocalServer } from './prompts.js'
@@ -12,11 +12,8 @@ import { rmdir } from 'node:fs/promises'
 import { addPackageScripts, installDependencies, projectScripts } from './steps/deps.js'
 import { runDevServer } from './steps/devServer.js'
 import { applyOverlay, removeSuperseded } from './steps/overlay.js'
-import { readEnvFile } from './steps/env.js'
 import {
   adminKeyProblem,
-  type BrowserKey,
-  createBrowserKey,
   type ExistingServerResult,
   type InspectedCollection,
   existingServerNotice,
@@ -130,33 +127,22 @@ async function main(): Promise<number> {
   note(summaryLines(config).join('\n'), 'Plan')
 
   // Before the scaffold, so a refused key or a missing collection writes nothing.
+  // Every request here is a GET: the browser's key is created after the scaffold,
+  // so a run that fails or is cancelled before then leaves nothing on the server.
   let inspected: InspectedCollection[] | undefined
-  let browserKey: BrowserKey | undefined
-  let previousKeyId: number | undefined
   if (config.server.kind === 'byo') {
     log.info(existingServerNotice(config.server.url))
     const check = spinner()
     check.start(`Checking ${config.server.url}`)
     try {
       inspected = await inspectExistingServer(config.server)
-      // A resumed run finds the key it created last time, to revoke once replaced.
-      const recorded = (await readEnvFile(path.join(config.targetDir, config.template.env.file)))[
-        SEARCH_KEY_ID_VAR
-      ]
-      previousKeyId = recorded === undefined || recorded === '' ? undefined : Number(recorded)
-      // Before the scaffold, so a key that cannot create keys writes nothing.
-      browserKey = await createBrowserKey(
-        config.server,
-        inspected.map(({ name }) => name),
-        config.projectName,
-      )
     } catch (error) {
       check.error('Could not use the existing server')
       logError(error)
       return 1
     }
     const names = inspected.map((collection) => `"${collection.name}"`).join(', ')
-    check.stop(`Read the schemas of ${names}, and created a search-only key for them`)
+    check.stop(`Read the schemas of ${names}`)
     for (const collection of inspected) {
       // The interactive picker already warned about these.
       if (cli.yes && collection.documents === 0) {
@@ -220,22 +206,16 @@ async function main(): Promise<number> {
 
   if (config.server.kind === 'byo') {
     const server = config.server
-    if (inspected === undefined || browserKey === undefined) {
+    if (inspected === undefined) {
       throw new Error('The existing server was not inspected.')
     }
     const connect = spinner()
     connect.start(`Reading ${server.url}`)
     let existing: ExistingServerResult[]
     try {
-      existing = await setUpExistingServer(
-        { ...config, server },
-        inspected,
-        browserKey,
-        previousKeyId,
-        {
-          onStep: (step) => connect.message(step),
-        },
-      )
+      existing = await setUpExistingServer({ ...config, server }, inspected, {
+        onStep: (step) => connect.message(step),
+      })
     } catch (error) {
       connect.error('Could not use the existing server')
       logError(error)

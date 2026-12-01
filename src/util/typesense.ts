@@ -8,6 +8,8 @@ export interface TypesenseClient {
   importDocuments(name: string, jsonl: string): Promise<string>
   createKey(spec: KeySpec): Promise<CreatedKey>
   listKeys(): Promise<StoredKey[]>
+  /** `undefined` when the server has no key with this id. */
+  getKey(id: number): Promise<StoredKey | undefined>
   deleteKey(id: number): Promise<void>
   search(name: string, params: Record<string, string>): Promise<SearchResponse>
 }
@@ -39,6 +41,8 @@ export interface StoredAlias {
 export interface StoredKey {
   id: number
   description: string
+  actions?: string[]
+  collections?: string[]
 }
 
 export interface SearchResponse {
@@ -173,6 +177,11 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
     async listKeys() {
       const { keys } = await requestJson<{ keys: StoredKey[] }>('GET', '/keys')
       return keys ?? []
+    },
+
+    async getKey(id) {
+      const { status, text } = await request('GET', `/keys/${id}`, { allow404: true })
+      return status === 404 ? undefined : (JSON.parse(text) as StoredKey)
     },
 
     async deleteKey(id) {

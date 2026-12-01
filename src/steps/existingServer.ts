@@ -8,8 +8,8 @@ import {
   type StoredCollection,
   type TypesenseClient,
 } from '../util/typesense.js'
-import { SEARCH_KEY_ID_VAR } from '../constants.js'
-import { connectionEnvValues, writeEnvFile } from './env.js'
+import { HOST_VAR, PORT_VAR, PROTOCOL_VAR, SEARCH_KEY_ID_VAR } from '../constants.js'
+import { connectionEnvValues, envVarName, readEnvFile, writeEnvFile } from './env.js'
 import { SEARCH_KEY_DESCRIPTION, searchOnlyKeySpec } from './keys.js'
 import {
   ensureSearchConfigFile,
@@ -223,22 +223,15 @@ export function searchKeyDescription(projectName: string): string {
   return `${SEARCH_KEY_DESCRIPTION} for ${projectName}`
 }
 
-export interface BrowserKey {
-  id: number
-  value: string
-}
-
 /**
  * Creates the browser's key: `documents:search` on exactly the chosen names. An
  * alias needs no grant on its collection: Typesense checks the name searched.
- * Called before the scaffold, so a key that cannot create keys writes nothing.
  */
-export async function createBrowserKey(
-  server: ExistingServer,
+async function createBrowserKey(
+  admin: TypesenseClient,
   names: string[],
   projectName: string,
-): Promise<BrowserKey> {
-  const admin = createTypesenseClient(server.url, server.adminKey)
+): Promise<{ id: number; value: string }> {
   const created = await admin
     .createKey(searchOnlyKeySpec(names, searchKeyDescription(projectName)))
     .catch((error: unknown) => {
@@ -246,25 +239,67 @@ export async function createBrowserKey(
       throw new KeyRefusedError(NOT_ADMIN, { cause: error })
     })
   if (typeof created.value !== 'string' || created.value === '') {
+    await admin.deleteKey(created.id).catch(() => undefined)
     throw new Error('Typesense created a key but returned no value for it.')
   }
   return { id: created.id, value: created.value }
 }
 
 /**
- * Wires the generated project to the inspected collections with the browser's
- * key, and records the key's id. Only then is `previousKeyId`, the key an
- * earlier run of this project recorded, revoked: never a key it did not create.
- * The admin key never reaches a file.
+ * The key id an earlier run of this project recorded, if that key is still
+ * this project's to revoke: recorded for this same server, and on the server
+ * with this project's description and search-only actions. Key ids count up
+ * from 0 on every server, so an id alone could name somebody else's key.
+ */
+async function previousKeyOf(
+  admin: TypesenseClient,
+  recorded: Record<string, string>,
+  serverUrl: string,
+  projectName: string,
+  publicPrefix: string,
+): Promise<number | undefined> {
+  const value = recorded[envVarName(SEARCH_KEY_ID_VAR, publicPrefix)]
+  if (value === undefined || !/^\d+$/.test(value)) return undefined
+  const current = connectionEnvValues(serverUrl, '', '')
+  const sameServer = [HOST_VAR, PORT_VAR, PROTOCOL_VAR].every(
+    (name) => recorded[envVarName(name, publicPrefix)] === current[name],
+  )
+  if (!sameServer) return undefined
+
+  const id = Number(value)
+  const key = await admin.getKey(id)
+  const ours =
+    key !== undefined &&
+    key.description === searchKeyDescription(projectName) &&
+    key.actions?.length === 1 &&
+    key.actions[0] === 'documents:search'
+  return ours ? id : undefined
+}
+
+/**
+ * Wires the generated project to the inspected collections. Runs after the
+ * scaffold, so a failed or cancelled run creates no key. The browser's key is
+ * created here and its id recorded at once; if recording fails, the key is
+ * revoked. Only then is the key an earlier run of this project recorded revoked,
+ * and only if it is still this project's key. The admin key never reaches a file.
  */
 export async function setUpExistingServer(
   config: ProjectConfig & { server: ExistingServer },
   inspected: InspectedCollection[],
-  key: BrowserKey,
-  previousKeyId: number | undefined,
   { onStep = () => {} }: { onStep?: (message: string) => void } = {},
 ): Promise<ExistingServerResult[]> {
-  const { server, template, targetDir } = config
+  const { server, template, targetDir, projectName } = config
+  const admin = createTypesenseClient(server.url, server.adminKey)
+  const envFile = path.join(targetDir, template.env.file)
+
+  // Read before this run writes its own id over it.
+  const previousKeyId = await previousKeyOf(
+    admin,
+    await readEnvFile(envFile),
+    server.url,
+    projectName,
+    template.env.publicPrefix,
+  )
 
   await ensureSearchConfigFile(targetDir, {
     collections: inspected.map(({ name, schema, search }) => ({
@@ -275,18 +310,27 @@ export async function setUpExistingServer(
   })
   onStep('Wrote typesense.config.json')
 
-  // The collection variable names the first one; the UI reads them all from the config.
-  const envFile = path.join(targetDir, template.env.file)
-  await writeEnvFile(
-    envFile,
-    connectionEnvValues(server.url, inspected[0]?.name ?? '', key.value),
-    template.env.publicPrefix,
-  )
-  await writeEnvFile(envFile, { [SEARCH_KEY_ID_VAR]: String(key.id) }, template.env.publicPrefix)
-  onStep(`Wrote ${template.env.file}`)
+  const names = inspected.map(({ name }) => name)
+  const key = await createBrowserKey(admin, names, projectName)
+  try {
+    // The collection variable names the first one; the UI reads them all from the config.
+    await writeEnvFile(
+      envFile,
+      {
+        ...connectionEnvValues(server.url, inspected[0]?.name ?? '', key.value),
+        [SEARCH_KEY_ID_VAR]: String(key.id),
+      },
+      template.env.publicPrefix,
+    )
+  } catch (error) {
+    // Not recorded, so no later run could revoke it.
+    await admin.deleteKey(key.id).catch(() => undefined)
+    throw error
+  }
+  onStep(`Created a search-only key and wrote ${template.env.file}`)
 
   if (previousKeyId !== undefined && previousKeyId !== key.id) {
-    await createTypesenseClient(server.url, server.adminKey).deleteKey(previousKeyId)
+    await admin.deleteKey(previousKeyId)
     onStep('Revoked the search-only key from the previous run')
   }
 

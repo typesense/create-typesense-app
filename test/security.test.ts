@@ -13,7 +13,6 @@ import {
 } from '../src/steps/env.js'
 import {
   adminKeyProblem,
-  createBrowserKey,
   inspectExistingServer,
   KeyRefusedError,
   setUpExistingServer,
@@ -145,6 +144,15 @@ describe('an existing server', () => {
     if (key !== ADMIN) return reply(401, { message: 'Forbidden' })
     if (url === '/keys' && request.method === 'GET') return reply(200, { keys: [] })
     if (url.startsWith('/keys/') && request.method === 'DELETE') return reply(200, {})
+    // Key 7 is one this CLI made for "app"; key 8 is somebody else's.
+    if (url === '/keys/7')
+      return reply(200, {
+        id: 7,
+        description: 'create-typesense-app search-only key for app',
+        actions: ['documents:search'],
+      })
+    if (url === '/keys/8')
+      return reply(200, { id: 8, description: 'storefront key', actions: ['documents:search'] })
     if (url === '/keys' && request.method === 'POST') {
       let body = ''
       request.on('data', (chunk) => {
@@ -192,25 +200,37 @@ describe('an existing server', () => {
     const server = await existing(ADMIN, ['films'])
     const aliasOnly = await inspectExistingServer(server)
     expect(requests).not.toContain('GET /collections')
-    const key = await createBrowserKey(server, ['films'], 'app')
+
+    // A resumed run: the env file records the key an earlier run created on this server.
+    const template = await loadTemplate('vanilla')
+    const setUp = async (recordedUrl: string, recordedId: string) => {
+      const targetDir = await tempDir()
+      await writeEnvFile(
+        path.join(targetDir, '.env'),
+        { ...connectionEnvValues(recordedUrl, 'films', 'old'), [SEARCH_KEY_ID_VAR]: recordedId },
+        'VITE_',
+      )
+      requests.length = 0
+      const results = await setUpExistingServer(
+        { projectName: 'app', targetDir, template, server },
+        aliasOnly,
+      )
+      return { targetDir, results, deleted: requests.filter((entry) => entry.startsWith('DELETE')) }
+    }
+
+    // The setup creates the key, records its id, then revokes the key it recorded before.
+    const { targetDir, results, deleted } = await setUp(server.url, '7')
+    expect(results).toEqual([{ collection: 'films', found: 1 }])
     expect(createdKeys.at(-1)).toEqual({
       description: 'create-typesense-app search-only key for app',
       actions: ['documents:search'],
       collections: ['films'],
     })
+    expect(deleted).toEqual(['DELETE /keys/7'])
 
-    // The setup records the new key's id, then revokes only the key it recorded before.
-    const targetDir = await tempDir()
-    const template = await loadTemplate('vanilla')
-    requests.length = 0
-    const results = await setUpExistingServer(
-      { projectName: 'app', targetDir, template, server },
-      aliasOnly,
-      key,
-      7,
-    )
-    expect(results).toEqual([{ collection: 'films', found: 1 }])
-    expect(requests.filter((entry) => entry.startsWith('DELETE'))).toEqual(['DELETE /keys/7'])
+    // A recorded id is revoked only if it is this project's key on this same server.
+    expect((await setUp(server.url, '8')).deleted).toEqual([])
+    expect((await setUp('http://127.0.0.1:1', '7')).deleted).toEqual([])
 
     // The browser gets the new key; the admin key reaches no file.
     const env = parseEnvContents(await readFile(path.join(targetDir, '.env'), 'utf8'))
