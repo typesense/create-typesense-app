@@ -71,7 +71,9 @@ try {
   const cli = [path.join(root, 'dist', 'index.js'), 'app', '--yes', '-t', id]
   if (existing) {
     console.log('\n▸ Starting a Typesense that already holds a movies collection')
-    const url = 'http://localhost:8308'
+    // A free port: a fixed one may belong to another Typesense on this machine.
+    const { nextFreePort } = await import(path.join(root, 'dist', 'util', 'port.js'))
+    const url = `http://localhost:${await nextFreePort(8307)}`
     existingAdminKey = await startExistingServer(url)
     console.log(`\n▸ Scaffolding ${id} against ${url}`)
     await run('node', [...cli, '--server-url', url, '--collections', 'movies'], workDir, {
