@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { ADMIN_KEY_VAR, SEARCH_KEY_VAR } from '../src/constants.js'
+import { ADMIN_KEY_VAR, SEARCH_KEY_ID_VAR, SEARCH_KEY_VAR } from '../src/constants.js'
 import {
   connectionEnvValues,
   parseEnvContents,
@@ -12,6 +12,7 @@ import {
   writeEnvFile,
 } from '../src/steps/env.js'
 import {
+  createBrowserKey,
   inspectExistingServer,
   KeyRefusedError,
   setUpExistingServer,
@@ -100,8 +101,9 @@ describe('the browser key', () => {
           1,
         )
       },
-      createKey: async (spec: object) => {
+      createKey: async (spec: { description: string }) => {
         created.push(spec)
+        keys.push({ id: 4, description: spec.description })
         return { id: 4, value: 'new-search-key' }
       },
     } as unknown as TypesenseClient
@@ -114,7 +116,8 @@ describe('the browser key', () => {
         collections: ['movies', 'films'],
       },
     ])
-    expect(keys.map((key) => key.id)).toEqual([2, 3])
+    // The new key is created first and kept; only the earlier one with its description goes.
+    expect(keys.map((key) => key.id)).toEqual([2, 3, 4])
   })
 })
 
@@ -133,13 +136,14 @@ describe('an existing server', () => {
     const reply = (status: number, body: unknown) =>
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     const movies = { name: 'movies', num_documents: 1, fields: [{ name: 'title', type: 'string' }] }
-    requests.push(request.method ?? '')
+    requests.push(`${request.method} ${url}`)
 
     if (url === '/health') return reply(200, { ok: true })
     if (url.includes('/documents/search') && (key === ADMIN || key === SEARCH || key === BROWSER))
       return reply(200, { found: 1, hits: [{ document: { title: 'Alien' } }] })
     if (key !== ADMIN) return reply(401, { message: 'Forbidden' })
     if (url === '/keys' && request.method === 'GET') return reply(200, { keys: [] })
+    if (url.startsWith('/keys/') && request.method === 'DELETE') return reply(200, {})
     if (url === '/keys' && request.method === 'POST') {
       let body = ''
       request.on('data', (chunk) => {
@@ -147,7 +151,7 @@ describe('an existing server', () => {
       })
       request.on('end', () => {
         createdKeys.push(JSON.parse(body))
-        reply(201, { id: 1, value: BROWSER })
+        reply(201, { id: 42, value: BROWSER })
       })
       return
     }
@@ -176,37 +180,50 @@ describe('an existing server', () => {
     await expect(inspectExistingServer(await existing(SEARCH))).rejects.toThrow(KeyRefusedError)
   })
 
-  it('reads with GET only, then gives the browser a new key that can only search the chosen collections', async () => {
+  it('reads with GET only, then gives the browser a key that can only search the chosen names', async () => {
     requests.length = 0
     const inspected = await inspectExistingServer(await existing(ADMIN))
     expect(inspected.map((collection) => collection.name)).toEqual(['movies', 'films'])
-    expect(new Set(requests)).toEqual(new Set(['GET']))
+    expect(new Set(requests.map((entry) => entry.split(' ')[0]))).toEqual(new Set(['GET']))
 
+    // Only the alias: the key needs no grant on the collection behind it.
+    requests.length = 0
+    const server = await existing(ADMIN, ['films'])
+    const aliasOnly = await inspectExistingServer(server)
+    expect(requests).not.toContain('GET /collections')
+    const key = await createBrowserKey(server, ['films'], 'app')
+    expect(createdKeys.at(-1)).toEqual({
+      description: 'create-typesense-app search-only key for app',
+      actions: ['documents:search'],
+      collections: ['films'],
+    })
+
+    // The setup records the new key's id, then revokes only the key it recorded before.
     const targetDir = await tempDir()
     const template = await loadTemplate('vanilla')
+    requests.length = 0
     const results = await setUpExistingServer(
-      { projectName: 'app', targetDir, template, server: await existing(ADMIN) },
-      inspected,
+      { projectName: 'app', targetDir, template, server },
+      aliasOnly,
+      key,
+      7,
     )
-
-    // One key: search only, on each chosen name and the collection behind the alias.
-    expect(createdKeys).toHaveLength(1)
-    expect(createdKeys[0]).toMatchObject({
-      actions: ['documents:search'],
-      collections: ['movies', 'films'],
-    })
-    expect(createdKeys[0]?.description).toMatch(/^create-typesense-app search-only key for app-/)
-    expect(results).toEqual([
-      { collection: 'movies', found: 1 },
-      { collection: 'films', found: 1 },
-    ])
+    expect(results).toEqual([{ collection: 'films', found: 1 }])
+    expect(requests.filter((entry) => entry.startsWith('DELETE'))).toEqual(['DELETE /keys/7'])
 
     // The browser gets the new key; the admin key reaches no file.
     const env = parseEnvContents(await readFile(path.join(targetDir, '.env'), 'utf8'))
     expect(env[`VITE_${SEARCH_KEY_VAR}`]).toBe(BROWSER)
+    expect(env[SEARCH_KEY_ID_VAR]).toBe('42')
     expect(Object.values(env)).not.toContain(ADMIN)
     expect(await readFile(path.join(targetDir, 'typesense.config.json'), 'utf8')).not.toContain(
       ADMIN,
+    )
+  })
+
+  it('refuses a name that Typesense would read as a pattern in the key', async () => {
+    await expect(inspectExistingServer(await existing(ADMIN, ['prod.books']))).rejects.toThrow(
+      /pattern/,
     )
   })
 })

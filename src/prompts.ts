@@ -20,6 +20,8 @@ import {
   inspectExistingServer,
   KeyRefusedError,
   listCollections,
+  patternMessage,
+  scopesExactly,
 } from './steps/existingServer.js'
 import type { SearchConfig, SearchField } from './steps/searchConfig.js'
 import { waitForHealth } from './steps/server.js'
@@ -338,12 +340,14 @@ async function pickCollections(
   collections: StoredCollection[],
   aliases: StoredAlias[],
 ): Promise<string[]> {
+  // A name Typesense would read as a pattern cannot be the browser key's scope.
+  const options = collectionChoices(collections, aliases)
+  const unscoped = options.filter(({ value }) => !scopesExactly(value)).map(({ value }) => value)
+  if (unscoped.length > 0) log.warn(`Not offered: ${patternMessage(unscoped)}`)
+  const offered = options.filter(({ value }) => scopesExactly(value))
+  if (offered.length === 0) throw new Error(patternMessage(unscoped))
   const chosen = unwrap(
-    await multiselect({
-      message: 'Collections to search?',
-      options: collectionChoices(collections, aliases),
-      required: true,
-    }),
+    await multiselect({ message: 'Collections to search?', options: offered, required: true }),
   )
   for (const name of emptySelections(chosen, collections, aliases)) {
     log.warn(`"${name}" has no documents, so its section will be empty.`)

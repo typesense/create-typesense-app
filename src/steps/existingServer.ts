@@ -8,9 +8,9 @@ import {
   type StoredCollection,
   type TypesenseClient,
 } from '../util/typesense.js'
-import { composeProjectName } from './compose.js'
+import { SEARCH_KEY_ID_VAR } from '../constants.js'
 import { connectionEnvValues, writeEnvFile } from './env.js'
-import { createSearchOnlyKey, SEARCH_KEY_DESCRIPTION } from './keys.js'
+import { SEARCH_KEY_DESCRIPTION, searchOnlyKeySpec } from './keys.js'
 import {
   ensureSearchConfigFile,
   fieldsFromDocuments,
@@ -56,6 +56,26 @@ export class KeyRefusedError extends Error {}
 const NOT_ADMIN =
   'Typesense refused this key, or it cannot manage API keys. Paste the admin key: the CLI ' +
   'needs it to create the search-only key for the browser.'
+
+/**
+ * Typesense reads each collection in a key's scope as a pattern: a key for
+ * `prod.books` also searches `prodXbooks`, and escaping the dot does not help.
+ * A name with any of these characters cannot be scoped to itself alone.
+ */
+const PATTERN_CHARACTERS = /[.*+?^${}()|[\]\\]/
+
+export function scopesExactly(name: string): boolean {
+  return !PATTERN_CHARACTERS.test(name)
+}
+
+export function patternMessage(names: string[]): string {
+  return (
+    `${names.map((name) => `"${name}"`).join(', ')} contain${names.length === 1 ? 's' : ''} a ` +
+    'character that Typesense reads as a pattern in a key, so the browser key would also ' +
+    'match other collections. Create an alias with only letters, digits, - and _, and choose ' +
+    'that instead.'
+  )
+}
 
 function refused(error: unknown): boolean {
   return error instanceof TypesenseError && (error.status === 401 || error.status === 403)
@@ -127,14 +147,15 @@ export async function inspectExistingServer(
   await checkAdminKey(server.url, server.adminKey)
   const client = createTypesenseClient(server.url, server.adminKey)
 
-  const listing = await listCollections(client)
-  const names =
-    server.collections.length > 0
-      ? server.collections
-      : [
-          ...listing.collections.map((collection) => collection.name),
-          ...listing.aliases.map((alias) => alias.name),
-        ]
+  // With --collections, the names are given, and listing would only add a failure.
+  let names = server.collections
+  if (names.length === 0) {
+    const listing = await listCollections(client)
+    names = [
+      ...listing.collections.map((collection) => collection.name),
+      ...listing.aliases.map((alias) => alias.name),
+    ]
+  }
   if (names.length === 0) {
     throw new Error(
       `${server.url} has no collections. Create a collection with documents, then run the CLI again.`,
@@ -146,6 +167,12 @@ export async function inspectExistingServer(
     throw new Error(
       `${server.url} has ${names.length} collections and aliases. Name the ones to search ` +
         `with --collections, for example --collections ${names.slice(0, 2).join(',')}.`,
+    )
+  }
+  const unscoped = names.filter((name) => !scopesExactly(name))
+  if (unscoped.length > 0) {
+    throw new Error(
+      `${patternMessage(unscoped)}${server.collections.length === 0 ? ' Name the collections to search with --collections.' : ''}`,
     )
   }
 
@@ -177,26 +204,53 @@ async function inspectCollection(
   }
 }
 
-/**
- * The description of this project's search key on an existing server. Several
- * projects can share one server, so it names the project and a hash of its path:
- * a re-run replaces this project's key and leaves every other key alone.
- */
-export function searchKeyDescription(projectName: string, targetDir: string): string {
-  return `${SEARCH_KEY_DESCRIPTION} for ${composeProjectName(projectName, targetDir)}`
+/** The new key's description. For people reading the key list; the CLI goes by id. */
+export function searchKeyDescription(projectName: string): string {
+  return `${SEARCH_KEY_DESCRIPTION} for ${projectName}`
+}
+
+export interface BrowserKey {
+  id: number
+  value: string
 }
 
 /**
- * Wires the generated project to the inspected collections, and creates the
- * browser's key: `documents:search` on those collections, and on the collection
- * behind each alias. The admin key never reaches a file.
+ * Creates the browser's key: `documents:search` on exactly the chosen names. An
+ * alias needs no grant on its collection: Typesense checks the name searched.
+ * Called before the scaffold, so a key that cannot create keys writes nothing.
+ */
+export async function createBrowserKey(
+  server: ExistingServer,
+  names: string[],
+  projectName: string,
+): Promise<BrowserKey> {
+  const admin = createTypesenseClient(server.url, server.adminKey)
+  const created = await admin
+    .createKey(searchOnlyKeySpec(names, searchKeyDescription(projectName)))
+    .catch((error: unknown) => {
+      if (!refused(error)) throw error
+      throw new KeyRefusedError(NOT_ADMIN, { cause: error })
+    })
+  if (typeof created.value !== 'string' || created.value === '') {
+    throw new Error('Typesense created a key but returned no value for it.')
+  }
+  return { id: created.id, value: created.value }
+}
+
+/**
+ * Wires the generated project to the inspected collections with the browser's
+ * key, and records the key's id. Only then is `previousKeyId`, the key an
+ * earlier run of this project recorded, revoked: never a key it did not create.
+ * The admin key never reaches a file.
  */
 export async function setUpExistingServer(
   config: ProjectConfig & { server: ExistingServer },
   inspected: InspectedCollection[],
+  key: BrowserKey,
+  previousKeyId: number | undefined,
   { onStep = () => {} }: { onStep?: (message: string) => void } = {},
 ): Promise<ExistingServerResult[]> {
-  const { server, template, targetDir, projectName } = config
+  const { server, template, targetDir } = config
 
   await ensureSearchConfigFile(targetDir, {
     collections: inspected.map(({ name, schema, search }) => ({
@@ -207,25 +261,23 @@ export async function setUpExistingServer(
   })
   onStep('Wrote typesense.config.json')
 
-  const admin = createTypesenseClient(server.url, server.adminKey)
-  const scope = [...new Set(inspected.flatMap(({ name, schema }) => [name, schema.name]))]
-  const searchKey = await createSearchOnlyKey(
-    admin,
-    scope,
-    searchKeyDescription(projectName, targetDir),
-  )
-  onStep('Created a search-only key for the browser')
-
   // The collection variable names the first one; the UI reads them all from the config.
+  const envFile = path.join(targetDir, template.env.file)
   await writeEnvFile(
-    path.join(targetDir, template.env.file),
-    connectionEnvValues(server.url, inspected[0]?.name ?? '', searchKey),
+    envFile,
+    connectionEnvValues(server.url, inspected[0]?.name ?? '', key.value),
     template.env.publicPrefix,
   )
+  await writeEnvFile(envFile, { [SEARCH_KEY_ID_VAR]: String(key.id) }, template.env.publicPrefix)
   onStep(`Wrote ${template.env.file}`)
 
+  if (previousKeyId !== undefined && previousKeyId !== key.id) {
+    await createTypesenseClient(server.url, server.adminKey).deleteKey(previousKeyId)
+    onStep('Revoked the search-only key from the previous run')
+  }
+
   // With the browser's key, so this proves the key the page will use.
-  const browser = createTypesenseClient(server.url, searchKey)
+  const browser = createTypesenseClient(server.url, key.value)
   return mapWithLimit(inspected, PARALLEL_REQUESTS, async ({ name, search }) => {
     const { found } = await browser.search(name, { q: '*', query_by: search.queryBy.join(',') })
     return { collection: name, found }

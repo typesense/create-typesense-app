@@ -123,6 +123,11 @@ its own search-only key, and leaves every other key alone.
 To skip the key prompt, set `TYPESENSE_API_KEY` to the admin key, or pass
 `--api-key-stdin`.
 
+Typesense reads a collection name in a key as a pattern, so a name with a
+character such as `.` or `*` would let the browser key match other collections.
+The CLI does not offer such a collection. To search it, create an alias with
+only letters, digits, `-` and `_`, and choose the alias.
+
 With one collection, the home page searches that collection, with its facets.
 With several, one query goes to all of them. Each collection gets a section with
 its top 5 hits and a **Show all in &lt;collection&gt;** link to its own page.
@@ -179,6 +184,7 @@ prefix, for example `NEXT_PUBLIC_`, reaches the browser.
 | `TYPESENSE_COLLECTION` | yes | The first collection. |
 | `TYPESENSE_SEARCH_ONLY_API_KEY` | yes | The key the browser searches with. The CLI creates it, scoped to `documents:search` on your collections. |
 | `TYPESENSE_API_KEY` | never | The admin key. Local server only: an existing server's admin key is never written. Only `npm run seed` reads it. |
+| `TYPESENSE_SEARCH_ONLY_API_KEY_ID` | never | Existing server only: the id of the key the CLI created, so a re-run revokes exactly that key. |
 
 If the starter's `.gitignore` does not cover the env file, the CLI adds it.
 

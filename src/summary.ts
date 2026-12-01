@@ -62,10 +62,8 @@ export function summaryLines(config: ProjectConfig): string[] {
       '  browser',
       PUBLIC_ENV_VARS.map((name) => `${template.env.publicPrefix}${name}`).join('\n'),
     ),
-    // An existing server's admin key never reaches the CLI, let alone the project.
-    ...(local
-      ? [row('  server', `${PRIVATE_ENV_VARS.join(', ')} ${pc.dim('(admin — never prefixed)')}`)]
-      : []),
+    // An existing server's admin key is used for the run only, never written.
+    ...(local ? [row('  server', `${ADMIN_KEY_VAR} ${pc.dim('(admin — never prefixed)')}`)] : []),
   ]
 }
 

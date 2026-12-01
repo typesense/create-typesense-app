@@ -65,6 +65,13 @@ export const COLLECTION_VAR = 'TYPESENSE_COLLECTION'
 export const SEARCH_KEY_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY'
 
 /**
+ * The id of the search-only key the CLI created on an existing server. A re-run
+ * revokes exactly this key, never one it only guesses is its own by description.
+ * Not a secret, but the browser has no use for it.
+ */
+export const SEARCH_KEY_ID_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY_ID'
+
+/**
  * Named exactly what the Typesense server reads from its own environment.
  *
  * That is not cosmetic: it lets docker-compose.yml pull the key in with
@@ -84,4 +91,4 @@ export const PUBLIC_ENV_VARS = [
 ] as const
 
 /** Never prefixed. Read only by `scripts/seed.ts` and by this CLI. */
-export const PRIVATE_ENV_VARS = [ADMIN_KEY_VAR] as const
+export const PRIVATE_ENV_VARS = [ADMIN_KEY_VAR, SEARCH_KEY_ID_VAR] as const

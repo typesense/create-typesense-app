@@ -84,6 +84,9 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
         },
         body: options.body,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        // A redirect to another host would carry the key header with it: fetch
+        // strips only Authorization. Typesense never redirects, so refuse them.
+        redirect: 'error',
       })
     } catch (error) {
       throw new TypesenseError(
