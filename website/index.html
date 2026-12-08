@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>create-typesense-app</title>
+<meta name="claude:search" content="The website for create-typesense-app, a command-line tool that scaffolds a Typesense search UI in eight frameworks. A white first screen with a black pill navigation bar plays the CLI in a terminal, then types a misspelled query into the generated search page and shows the corrected results. Below are a lime figures band, an interactive config diagram, the key model and agent usage, in indigo, lime and black. It reads like a bold developer tool landing page.">
+<meta name="description" content="Scaffold a typo-tolerant Typesense search UI in your framework with one command.">
+<meta property="og:title" content="create-typesense-app">
+<meta property="og:description" content="A search UI that forgives typos, in one command.">
+<meta property="og:image" content="https://typesense.github.io/create-typesense-app/assets/output.png">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600&family=Nunito+Sans:wght@400;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="band hero">
+  <nav class="nav" aria-label="Main">
+    <a class="mark" href="#"><img src="assets/typesense-logo-dark.svg" width="138" height="28" alt="Typesense"><span>create-typesense-app</span></a>
+    <div class="links">
+      <a href="https://github.com/typesense/create-typesense-app#readme">Docs</a>
+      <a href="https://www.npmjs.com/package/create-typesense-app">npm</a>
+      <a class="nav-cta" href="https://github.com/typesense/create-typesense-app">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="intro">
+    <h1>A search UI that <span>forgives typos</span>, in one command.</h1>
+    <div class="go">
+      <div class="cmd big" id="hero-cmd"><code></code><button type="button" class="copy">Copy</button></div>
+      <div class="picker" role="radiogroup" aria-label="Framework" id="picker"></div>
+    </div>
+  </div>
+
+  <div class="stage" aria-label="A run of the CLI, then a search in the page it makes">
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>~ zsh</span></div>
+      <pre id="run"></pre>
+    </div>
+    <div class="browser">
+      <div class="bar"><i></i><i></i><i></i><span class="url" id="url">localhost:3000</span><button type="button" class="replay" id="replay">Replay</button></div>
+      <div class="app" id="app">
+        <p class="wait" id="wait">Waiting for the dev server</p>
+        <div class="page" id="page" hidden>
+          <h3 class="app-h">Search books</h3>
+          <p class="app-sub">Misspell it on purpose. Typesense corrects typos as you type.</p>
+          <div class="app-search a-queryBy"><span id="q"></span><span class="caret"></span></div>
+          <div class="app-body">
+            <div class="app-facets a-facets"><b>Authors</b><ul id="facets"></ul></div>
+            <div><p class="app-count" id="count"></p><ol class="hits" id="hits"></ol></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="band figures" aria-label="In numbers">
+  <div class="fig-row">
+    <p><strong>0</strong> admin keys in the browser</p>
+    <p><strong>1</strong> command to a running app</p>
+    <p><strong>8</strong> frameworks</p>
+  </div>
+</section>
+
+<main>
+
+<section class="band paths">
+  <h2>Start with sample data, or bring your own server.</h2>
+  <div class="path-grid">
+    <article class="path">
+      <h3>Sample data</h3>
+      <p>Typesense runs in Docker with a sample books dataset.</p>
+      <div class="cmd"><code>npx create-typesense-app@latest</code><button type="button" class="copy">Copy</button></div>
+    </article>
+    <article class="path">
+      <h3>Your server or Typesense Cloud</h3>
+      <p>No Docker. The CLI reads your schemas and builds the same page.</p>
+      <div class="cmd"><code>npx create-typesense-app@latest --server-url https://xyz.a1.typesense.net</code><button type="button" class="copy">Copy</button></div>
+    </article>
+  </div>
+</section>
+
+<section class="band config">
+  <div class="cfg-head">
+    <h2>One file decides what the page shows.</h2>
+    <p>Point at a key in <code>typesense.config.json</code> to see what it controls.</p>
+  </div>
+  <div class="cfg">
+    <pre class="json" id="json"><code>"search": {
+  <button type="button" data-k="queryBy">"queryBy"</button>: ["title", "authors"],
+  <button type="button" data-k="facets">"facets"</button>: ["authors"],
+  <button type="button" data-k="title">"title"</button>: "title",
+  <button type="button" data-k="image">"image"</button>: "image_url",
+  <button type="button" data-k="display">"display"</button>: ["authors", "publication_year",
+              "average_rating", "ratings_count"]
+}</code></pre>
+    <div class="mini" id="mini">
+      <div class="a-queryBy m-search">hary potr</div>
+      <div class="m-body">
+        <div class="a-facets m-facets"><b>Authors</b><span>J.K. Rowling <em>10</em></span><span>Mary GrandPré <em>8</em></span><span>Shawn E. Klein <em>1</em></span></div>
+        <div class="m-hit">
+          <div class="a-image m-cover cover" data-i="0"></div>
+          <div>
+            <p class="a-title m-title"><mark>Harry</mark> <mark>Potter</mark> and the Philosopher's Stone</p>
+            <p class="a-display m-meta">Authors J.K. Rowling, Mary GrandPré<br>Publication year 1997 &nbsp; Average rating 4.44</p>
+          </div>
+        </div>
+      </div>
+      <p class="m-note" id="note"></p>
+    </div>
+  </div>
+</section>
+
+<section class="band keys">
+  <h2>Your admin key stays on your machine.</h2>
+  <div class="env">
+    <div class="env-side">
+      <p class="env-label">Sent to the browser</p>
+      <ul id="env-public"></ul>
+    </div>
+    <div class="env-side locked">
+      <p class="env-label">Never sent</p>
+      <ul><li><code>TYPESENSE_API_KEY</code></li></ul>
+      <p class="env-small">The browser gets a search-only key, scoped to your collections.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band agents">
+  <div class="agent-grid">
+    <div>
+      <h2>Agents can run it too.</h2>
+      <p><code>--yes</code> skips every prompt. The key comes from <code>TYPESENSE_API_KEY</code>, never the command line.</p>
+    </div>
+    <div class="cmd dark" id="agent-cmd"><code></code><button type="button" class="copy">Copy</button></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="band end">
+  <div class="close">
+    <h2>Type a misspelling and watch.</h2>
+    <div class="cmd big"><code>npx create-typesense-app@latest</code><button type="button" class="copy">Copy</button></div>
+  </div>
+  <div class="foot">
+    <img src="assets/typesense-logo-dark.svg" width="138" height="28" alt="Typesense">
+    <p>MIT License. Version 0.2.0. Node.js 22 or later.</p>
+    <p class="links">
+      <a href="https://github.com/typesense/create-typesense-app#readme">Docs</a>
+      <a href="https://github.com/typesense/create-typesense-app/issues">Issues</a>
+      <a href="https://www.npmjs.com/package/create-typesense-app">npm</a>
+      <a href="https://typesense.org/docs/">Typesense docs</a>
+    </p>
+  </div>
+</footer>
+
+<script src="main.js"></script>
+</body>
+</html>

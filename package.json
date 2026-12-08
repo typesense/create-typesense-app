@@ -9,7 +9,7 @@
     "type": "git",
     "url": "git+https://github.com/typesense/create-typesense-app.git"
   },
-  "homepage": "https://github.com/typesense/create-typesense-app#readme",
+  "homepage": "https://typesense.github.io/create-typesense-app/",
   "bugs": {
     "url": "https://github.com/typesense/create-typesense-app/issues"
   },
