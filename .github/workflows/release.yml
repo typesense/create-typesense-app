@@ -1,0 +1,46 @@
+# Creates the GitHub release for a version tag, with that version's notes from
+# CHANGELOG.md. Publishing to npm stays a manual step for the maintainer.
+#
+#   git tag v0.3.0 && git push origin v0.3.0
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # The tag, package.json and CHANGELOG.md must agree, or the release would
+      # describe a different version than npm ships.
+      - name: Read the notes for this version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          package=$(node -p "require('./package.json').version")
+          if [ "$package" != "$version" ]; then
+            echo "::error::The tag is $TAG, but package.json says $package."
+            exit 1
+          fi
+          awk -v v="$version" '
+            $0 ~ "^## " v "( |$)" { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $version."
+            exit 1
+          fi
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag

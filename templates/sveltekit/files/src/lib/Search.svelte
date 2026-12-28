@@ -1,13 +1,17 @@
 <script lang="ts">
+  import { authorOrder, facetOrder } from './facetOrder'
   import { onMount } from 'svelte'
+  import {numericRange} from './range'
   import instantsearch from 'instantsearch.js'
   import type { Hit, TemplateWithBindEvent } from 'instantsearch.js'
   import {
     configure,
     hits,
     index,
+    pagination,
     refinementList,
     searchBox,
+    sortBy,
     stats,
   } from 'instantsearch.js/es/widgets'
   import { collections, searchClient, type Collection, type SearchConfig } from './typesense'
@@ -25,6 +29,13 @@
     initialQuery = '',
     showBack = false,
   }: { collection?: Collection; initialQuery?: string; showBack?: boolean } = $props()
+
+  // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
+  // project's config has none of them.
+  const ranges = $derived(collection?.search.ranges ?? [])
+  const withSidebar = $derived(
+    collection !== undefined && (collection.search.facets.length > 0 || ranges.length > 0),
+  )
 
   let query = $state('')
   let error = $state('')
@@ -60,7 +71,7 @@
           onError=${(event: Event) => ((event.currentTarget as HTMLElement).style.display = 'none')}
         />`}
         <div class="hitBody">
-          <h2 class="title">${components.Highlight({ attribute: search.title, hit })}</h2>
+          <h2 class="title">${search.title.includes('.') && Object.hasOwn(hit, search.title) ? format(hit[search.title]) : components.Highlight({ attribute: search.title, hit })}</h2>
           <dl class="fields">
             ${details.map(
               ([field, value]) =>
@@ -115,12 +126,34 @@
         ),
       )
     } else {
+      const { name, search } = collection
+      const sort = search.sort ?? []
       instance.addWidgets([
+        configure({ hitsPerPage: search.perPage ?? 20 }),
+        ...ranges.map((option, i) => {
+          const container = document.getElementById(`range-${i}`)
+          if (!container) throw new Error('Missing range container')
+          return numericRange(container, option)
+        }),
+        ...(sort.length > 1
+          ? [
+              sortBy({
+                container: '#sort',
+                // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+                items: sort.map(({ label: text, by }) => ({
+                  label: text,
+                  value: by === null ? name : `${name}/sort/${by}`,
+                })),
+              }),
+            ]
+          : []),
+        pagination({ container: '#pagination', padding: 2 }),
         ...collection.search.facets.map((attribute, i) =>
           refinementList({
             container: `#facet-${i}`,
             attribute,
             limit: 8,
+            transformItems: attribute === 'authors' ? authorOrder : facetOrder,
             searchable: true,
             searchablePlaceholder: `Filter ${label(attribute).toLowerCase()}`,
             cssClasses: {
@@ -196,8 +229,8 @@
       {#if showBack}
         <a href="/" class="link back">← All collections</a>
       {/if}
-      <div class={collection.search.facets.length > 0 ? 'layout' : undefined}>
-        {#if collection.search.facets.length > 0}
+      <div class={withSidebar ? 'layout' : undefined}>
+        {#if withSidebar}
           <aside class="sidebar">
             {#each collection.search.facets as field, i (field)}
               <section>
@@ -205,11 +238,28 @@
                 <div id="facet-{i}"></div>
               </section>
             {/each}
+            {#each ranges as option, i (option.field)}
+              <section>
+                <h2 class="facetHeading">{option.label}</h2>
+                <div id="range-{i}"></div>
+              </section>
+            {/each}
           </aside>
         {/if}
         <section>
-          <div id="stats"></div>
+          <div class="results-bar">
+            <div id="stats"></div>
+            {#if (collection.search.sort ?? []).length > 1}
+              <!-- svelte-ignore a11y_label_has_associated_control (InstantSearch mounts the select here) -->
+              <!-- biome-ignore lint/a11y/noLabelWithoutControl: InstantSearch renders the nested select -->
+              <label class="sortControl">
+                <span>Sort by:</span>
+                <div id="sort"></div>
+              </label>
+            {/if}
+          </div>
           <div id="hits"></div>
+          <div id="pagination"></div>
         </section>
       </div>
     {/if}

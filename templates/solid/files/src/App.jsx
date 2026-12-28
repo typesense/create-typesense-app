@@ -1,9 +1,15 @@
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js'
+import { authorOrder, facetOrder } from './facetOrder.js'
+import { renderSlider } from './slider.js'
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import instantsearch from 'instantsearch.js'
 import {
   connectHits,
+  connectPagination,
+  connectNumericMenu,
+  connectRange,
   connectRefinementList,
   connectSearchBox,
+  connectSortBy,
   connectStats,
 } from 'instantsearch.js/es/connectors'
 import { highlight } from 'instantsearch.js/es/helpers'
@@ -85,7 +91,12 @@ function Hit(props) {
       <div class="hit-body">
         {/* The hit values are HTML-escaped by InstantSearch; only <mark> is added. */}
         <h2 class="title">
-          <span innerHTML={highlight({ attribute: props.search.title, hit: props.hit })} />
+          {Array.isArray(props.hit[props.search.title]) ||
+          (props.search.title.includes('.') && Object.hasOwn(props.hit, props.search.title)) ? (
+            format(props.hit[props.search.title])
+          ) : (
+            <span innerHTML={highlight({ attribute: props.search.title, hit: props.hit })} />
+          )}
         </h2>
         <dl class="fields">
           <For each={details()}>
@@ -146,6 +157,47 @@ function Shell(props) {
   )
 }
 
+function RangeForm(props) {
+  let container
+  createEffect(() => {
+    const state = props.state()
+    if (state) renderSlider(container, props.label, props.type, state, props.field)
+  })
+  return <div ref={container} class="dualRange" />
+}
+
+/** Previous, the pages around the current one, and next. Hidden with one page. */
+function Pages(props) {
+  const state = () => props.state()
+  const item = (page, text, disabled) => (
+    <li
+      class="ais-Pagination-item"
+      classList={{
+        'ais-Pagination-item--selected': page === state()?.currentRefinement && text === undefined,
+        'ais-Pagination-item--disabled': disabled,
+      }}
+    >
+      <button
+        class="ais-Pagination-link"
+        type="button"
+        disabled={disabled}
+        onClick={() => state()?.refine(page)}
+      >
+        {text ?? page + 1}
+      </button>
+    </li>
+  )
+  return (
+    <Show when={(state()?.nbPages ?? 0) > 1}>
+      <ul class="ais-Pagination-list">
+        {item(state()?.currentRefinement - 1, '‹', state()?.isFirstPage)}
+        <For each={state()?.pages ?? []}>{(page) => item(page)}</For>
+        {item(state()?.currentRefinement + 1, '›', state()?.isLastPage)}
+      </ul>
+    </Show>
+  )
+}
+
 /** One collection with its own facets: the home page when only one is selected. */
 function CollectionPage(props) {
   const { name, search: config } = props.collection
@@ -154,9 +206,40 @@ function CollectionPage(props) {
   const stats = connect(search, connectStats)
   const facets = config.facets.map((field) => ({
     field,
-    state: connect(search, connectRefinementList, { attribute: field, limit: 8, searchable: true }),
+    state: connect(search, connectRefinementList, {
+      attribute: field,
+      limit: 8,
+      transformItems: field === 'authors' ? authorOrder : facetOrder,
+      searchable: true,
+    }),
   }))
   const hits = connect(search, connectHits)
+  // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
+  // project's config has none of them.
+  search.addWidgets([configure({ hitsPerPage: config.perPage ?? 20 })])
+  const ranges = (config.ranges ?? []).map(({ field, label, type, stars }) => ({
+    field,
+    stars,
+    label,
+    type,
+    state: stars
+      ? connect(search, connectNumericMenu, {
+          attribute: field,
+          items: [{ label: 'All' }, { label: '4 stars & Up', start: 4 }],
+        })
+      : connect(search, connectRange, {
+          attribute: field,
+          precision: type === 'float' ? 18 : 0,
+        }),
+  }))
+  const sortItems = (config.sort ?? []).map(({ label: text, by }) => ({
+    label: text,
+    // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+    value: by === null ? name : `${name}/sort/${by}`,
+  }))
+  const sortBy = sortItems.length > 1 ? connect(search, connectSortBy, { items: sortItems }) : null
+  const pages = connect(search, connectPagination, { padding: 2 })
+  const withSidebar = facets.length > 0 || ranges.length > 0
 
   return (
     <Shell heading={`Search ${name}`} searchBox={searchBox} error={error}>
@@ -165,8 +248,8 @@ function CollectionPage(props) {
           ← All collections
         </a>
       </Show>
-      <div class={facets.length > 0 ? 'layout' : undefined}>
-        <Show when={facets.length > 0}>
+      <div class={withSidebar ? 'layout' : undefined}>
+        <Show when={withSidebar}>
           <aside class="sidebar">
             <For each={facets}>
               {({ field, state }) => (
@@ -199,17 +282,63 @@ function CollectionPage(props) {
                 </section>
               )}
             </For>
+            <For each={ranges}>
+              {({ field, label: heading, type, state, stars }) => (
+                <section>
+                  <h2 class="facet-heading">{heading}</h2>
+                  {stars ? (
+                    <button
+                      type="button"
+                      class="ratingToggle"
+                      aria-label="4 stars & Up"
+                      aria-pressed={state()?.items[1]?.isRefined ?? false}
+                      onClick={() => {
+                        const { items, refine } = state()
+                        refine(items[1].isRefined ? items[0].value : items[1].value)
+                      }}
+                    >
+                      &amp; Up
+                    </button>
+                  ) : (
+                    <RangeForm field={field} state={state} label={heading} type={type} />
+                  )}
+                </section>
+              )}
+            </For>
           </aside>
         </Show>
 
         <section>
-          <p class="stats">
-            {(stats()?.nbHits ?? 0).toLocaleString()} results found in{' '}
-            {stats()?.processingTimeMS ?? 0}ms
-          </p>
+          <div class="results-bar">
+            <p class="stats">
+              {(stats()?.nbHits ?? 0).toLocaleString()} results found in{' '}
+              {stats()?.processingTimeMS ?? 0}ms
+            </p>
+            <Show when={sortBy}>
+              <label class="sortControl">
+                <span>Sort by:</span>
+                <select
+                  class="ais-SortBy-select"
+                  onChange={(event) => sortBy()?.refine(event.currentTarget.value)}
+                >
+                  <For each={sortBy()?.options ?? []}>
+                    {(option) => (
+                      <option
+                        value={option.value}
+                        selected={option.value === sortBy()?.currentRefinement}
+                      >
+                        {option.label}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
+          </div>
           <ul class="hit-list">
             <For each={hits()?.hits ?? []}>{(hit) => <Hit hit={hit} search={config} />}</For>
           </ul>
+          <Pages state={pages} />
         </section>
       </div>
     </Shell>

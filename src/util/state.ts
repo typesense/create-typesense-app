@@ -14,6 +14,9 @@ import { STATE_FILE } from '../constants.js'
 export interface RunState {
   version: 1
   template: string
+  importCollection?: string
+  importRun?: { id: string; digest: string }
+  serverKind?: 'docker' | 'byo'
 }
 
 function stateFile(targetDir: string): string {

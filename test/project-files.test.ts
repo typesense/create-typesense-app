@@ -49,17 +49,17 @@ describe('docker-compose.yml', () => {
     projectName: 'my-app',
     targetDir: '/work/my-app',
     port: 8200,
-    envFile: '.env.local',
   })
 
   it('starts the pinned image with CORS on, on the chosen port', () => {
     expect(contents).toContain(`image: ${TYPESENSE_IMAGE}`)
     expect(contents).toContain('"--enable-cors"')
-    expect(contents).toContain('"8200:8108"')
+    expect(contents).toContain('"127.0.0.1:8200:8108"')
   })
 
-  it('reads the key from the env file, and never holds a key or a variable itself', () => {
-    expect(contents).toMatch(/env_file:\n\s+- \.env\.local/)
+  it('generates the key inside the container on a memory mount', () => {
+    expect(contents).toContain('tmpfs:')
+    expect(contents).not.toContain('env_file:')
     expect(contents).not.toContain('${')
     expect(contents).not.toMatch(/--api-key/)
   })

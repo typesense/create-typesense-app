@@ -1,0 +1,5 @@
+[
+  { "id": 1, "name": "Coffee", "price": 2.55, "brand": "Hill" },
+  { "id": 2, "name": "Tea", "price": 6.5, "brand": "Hill" },
+  { "id": 3, "name": "Chocolate", "price": 8.99, "brand": "Lake" }
+]

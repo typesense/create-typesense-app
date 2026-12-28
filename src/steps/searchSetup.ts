@@ -1,9 +1,8 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { DEMO_QUERY_BY, TYPO_DEMO_QUERY } from '../constants.js'
 import type { ProjectConfig } from '../config.js'
 import { createTypesenseClient } from '../util/typesense.js'
-import { loadBooksSchema, recreateCollection } from './collection.js'
+import { loadBooksSchema, demoCollectionExists } from './collection.js'
 import { ensureSearchConfigFile, inferSearchConfig, SEARCH_CONFIG_FILE } from './searchConfig.js'
 import { ensureDataset } from './dataset.js'
 import { connectionEnvValues, writeEnvFile } from './env.js'
@@ -22,7 +21,6 @@ export interface SearchSetupResult {
   documentsImported: number
   /** The browser-safe key. The admin key stays in ProvisionedServer. */
   searchOnlyKey: string
-  replacedCollection: boolean
   /** Proof the aha moment works, obtained with the search-only key. */
   verification: TypoVerification
 }
@@ -49,6 +47,7 @@ export async function setUpSearch(
   const admin = createTypesenseClient(server.baseUrl, server.adminKey)
 
   const books = await loadBooksSchema()
+  const exists = await demoCollectionExists(admin, books.name)
   const searchFile = await ensureSearchConfigFile(targetDir, {
     collections: [{ name: books.name, schema: books, search: inferSearchConfig(books) }],
   })
@@ -57,26 +56,24 @@ export async function setUpSearch(
     throw new Error(`${SEARCH_CONFIG_FILE} lists no collections.`)
   }
 
-  const { replaced } = await recreateCollection(admin, schema)
-  onStep(`${replaced ? 'Recreated' : 'Created'} collection "${schema.name}"`)
+  if (searchFile.dataset || schema.name !== books.name)
+    throw new Error('Refusing to recreate a custom collection. Resume with --data.')
+  if (!exists)
+    await admin.createCollection({ ...schema, metadata: { 'create-typesense-app': 'books-demo' } })
+  onStep(`${exists ? 'Resumed' : 'Created'} collection "${schema.name}"`)
 
   // Fetched, not bundled. Lands directly in the project so the user's own seed
   // script can re-run it offline.
   const dataset = await ensureDataset(targetDir, { onProgress: onStep })
 
-  const { imported: documentsImported } = await seedCollection(
-    admin,
-    schema.name,
-    await readFile(dataset.path, 'utf8'),
-  )
+  const { imported: documentsImported } = await seedCollection(admin, schema.name, dataset.jsonl)
   onStep(`Indexed ${documentsImported} documents`)
 
   const searchOnlyKey = await createSearchOnlyKey(admin, [schema.name])
   onStep('Generated a search-only API key')
 
   // The only place the browser-visible values are written. connectionEnvValues
-  // returns public names only, so every one of them gets the prefix; the admin key
-  // was written unprefixed during provisioning and is untouched here.
+  // returns public names only, so every one of them gets the prefix.
   await writeEnvFile(
     path.join(targetDir, template.env.file),
     connectionEnvValues(server.baseUrl, schema.name, searchOnlyKey),
@@ -91,7 +88,6 @@ export async function setUpSearch(
     collection: schema.name,
     documentsImported,
     searchOnlyKey,
-    replacedCollection: replaced,
     verification,
   }
 }

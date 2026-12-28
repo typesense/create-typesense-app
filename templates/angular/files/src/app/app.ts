@@ -1,14 +1,25 @@
+import { authorOrder, facetOrder } from '../facetOrder'
 import { NgTemplateOutlet } from '@angular/common'
-import { afterNextRender, Component, type OnDestroy, signal } from '@angular/core'
+import {
+  afterNextRender,
+  Component,
+  type ElementRef,
+  viewChildren,
+  type OnDestroy,
+  signal,
+} from '@angular/core'
 import instantsearch from 'instantsearch.js/es'
 import type { Hit } from 'instantsearch.js'
 import {
   connectHits,
+  connectPagination,
   connectRefinementList,
   connectSearchBox,
+  connectSortBy,
   connectStats,
 } from 'instantsearch.js/es/connectors'
 import { configure, index } from 'instantsearch.js/es/widgets'
+import { numericRange } from '../range'
 import { type Collection, collections, type SearchConfig, searchClient } from '../typesense'
 
 /**
@@ -24,6 +35,21 @@ interface Facet {
   items: { label: string; value: string; count: number; isRefined: boolean }[]
   refine: (value: string) => void
   searchForItems: (query: string) => void
+}
+
+interface Sort {
+  options: { label: string; value: string }[]
+  current: string
+  refine: (value: string) => void
+}
+
+interface Pages {
+  pages: number[]
+  current: number
+  nbPages: number
+  isFirst: boolean
+  isLast: boolean
+  refine: (page: number) => void
 }
 
 export function label(field: string): string {
@@ -64,6 +90,12 @@ export class App implements OnDestroy {
   protected readonly stats = signal('')
   protected readonly hits = signal<Hit<Document>[]>([])
   protected readonly facets = signal<Record<string, Facet | undefined>>({})
+  // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
+  // project's config has none of them.
+  protected readonly rangeFields = this.page.collection?.search.ranges ?? []
+  private readonly rangeContainers = viewChildren<ElementRef<HTMLElement>>('rangeContainer')
+  protected readonly sort = signal<Sort | undefined>(undefined)
+  protected readonly pagination = signal<Pages | undefined>(undefined)
   /** Federated page: each collection's top hits, undefined until its first results. */
   protected readonly sections = signal<Record<string, Hit<Document>[] | undefined>>({})
 
@@ -114,12 +146,51 @@ export class App implements OnDestroy {
         ...collection.search.facets.map((field) =>
           connectRefinementList(({ items, refine, searchForItems }) => {
             this.facets.update((all) => ({ ...all, [field]: { items, refine, searchForItems } }))
-          })({ attribute: field, limit: 8 }),
+          })({
+            attribute: field,
+            limit: 8,
+            transformItems: field === 'authors' ? authorOrder : facetOrder,
+          }),
         ),
+        configure({ hitsPerPage: collection.search.perPage ?? 20 }),
+        connectPagination(
+          ({ pages, currentRefinement, nbPages, isFirstPage, isLastPage, refine }) => {
+            this.pagination.set({
+              pages,
+              current: currentRefinement,
+              nbPages,
+              isFirst: isFirstPage,
+              isLast: isLastPage,
+              refine,
+            })
+          },
+        )({ padding: 2 }),
       ])
+      const items = (collection.search.sort ?? []).map(({ label: text, by }) => ({
+        label: text,
+        // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+        value: by === null ? collection.name : `${collection.name}/sort/${by}`,
+      }))
+      if (items.length > 1) {
+        this.search.addWidgets([
+          connectSortBy(({ options, currentRefinement, refine }) => {
+            this.sort.set({ options, current: currentRefinement, refine })
+          })({ items }),
+        ])
+      }
     }
 
-    this.search.start()
+    afterNextRender(() => {
+      const containers = this.rangeContainers()
+      this.search.addWidgets(
+        this.rangeFields.map((option, i) => {
+          const container = containers[i]
+          if (!container) throw new Error(`Missing range control for ${option.label}`)
+          return numericRange(container.nativeElement, option)
+        }),
+      )
+      this.search.start()
+    })
   }
 
   ngOnDestroy(): void {

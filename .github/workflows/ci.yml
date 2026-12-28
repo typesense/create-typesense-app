@@ -1,5 +1,8 @@
 # The same checks the pre-push hook runs: Biome lint, typecheck, and the test
 # suite. The Docker integration tests run too: GitHub's runners have Docker.
+#
+# Actions are pinned to a commit, not a tag, so a moved or hijacked tag cannot
+# change what runs here. Dependabot keeps the pins up to date.
 name: CI
 
 on:
@@ -14,11 +17,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Runtime dependencies only: they are what `npx create-typesense-app` installs.
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run check
       - run: npm run build

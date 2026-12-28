@@ -71,14 +71,7 @@ export const SEARCH_KEY_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY'
  */
 export const SEARCH_KEY_ID_VAR = 'TYPESENSE_SEARCH_ONLY_API_KEY_ID'
 
-/**
- * Named exactly what the Typesense server reads from its own environment.
- *
- * That is not cosmetic: it lets docker-compose.yml pull the key in with
- * `env_file:` instead of `${...}` substitution. Compose only interpolates from
- * `.env`, so with a template whose env file is `.env.local` a substituting
- * compose file made plain `docker compose down` fail.
- */
+// Passed to the CLI through the process environment or generated inside Docker.
 export const ADMIN_KEY_VAR = 'TYPESENSE_API_KEY'
 
 /** Receive the template's public prefix. The browser sees these. */

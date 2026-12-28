@@ -31,24 +31,20 @@ async function tempDir(): Promise<string> {
 }
 
 describe('the env file', () => {
-  it('writes the admin key without the public prefix, and every other value with it', () => {
-    const contents = upsertEnvContents(
-      '',
-      {
-        [ADMIN_KEY_VAR]: 'admin-secret',
-        ...connectionEnvValues('http://127.0.0.1:8108', 'books', 'search-key'),
-      },
-      'VITE_',
+  it('refuses to persist an admin key and prefixes the browser key', () => {
+    expect(() => upsertEnvContents('', { [ADMIN_KEY_VAR]: 'admin-secret' }, 'VITE_')).toThrow(
+      /admin key/,
     )
-    const env = parseEnvContents(contents)
-
-    expect(env[ADMIN_KEY_VAR]).toBe('admin-secret')
+    const env = parseEnvContents(
+      upsertEnvContents(
+        '',
+        connectionEnvValues('http://127.0.0.1:8108', 'books', 'search-key'),
+        'VITE_',
+      ),
+    )
+    expect(env[ADMIN_KEY_VAR]).toBeUndefined()
     expect(env[`VITE_${ADMIN_KEY_VAR}`]).toBeUndefined()
     expect(env[`VITE_${SEARCH_KEY_VAR}`]).toBe('search-key')
-    const browserValues = Object.entries(env)
-      .filter(([name]) => name.startsWith('VITE_'))
-      .map(([, value]) => value)
-    expect(browserValues).not.toContain('admin-secret')
   })
 
   it('refuses a value with a newline, which would add a second variable', () => {
@@ -72,15 +68,15 @@ describe('the env file', () => {
   it('adds the env file to .gitignore once, unless .gitignore already covers it', async () => {
     const dir = await tempDir()
     await writeFile(path.join(dir, '.gitignore'), 'node_modules\n')
-    await writeEnvFile(path.join(dir, '.env'), { [ADMIN_KEY_VAR]: 'k' }, 'VITE_')
-    await writeEnvFile(path.join(dir, '.env'), { [ADMIN_KEY_VAR]: 'k' }, 'VITE_')
+    await writeEnvFile(path.join(dir, '.env'), { [SEARCH_KEY_VAR]: 'k' }, 'VITE_')
+    await writeEnvFile(path.join(dir, '.env'), { [SEARCH_KEY_VAR]: 'k' }, 'VITE_')
     const gitignore = await readFile(path.join(dir, '.gitignore'), 'utf8')
     expect(gitignore.startsWith('node_modules\n')).toBe(true)
     expect(gitignore.match(/^\/\.env$/gm)).toHaveLength(1)
 
     const covered = await tempDir()
     await writeFile(path.join(covered, '.gitignore'), '.env*\n')
-    await writeEnvFile(path.join(covered, '.env'), { [ADMIN_KEY_VAR]: 'k' }, 'VITE_')
+    await writeEnvFile(path.join(covered, '.env'), { [SEARCH_KEY_VAR]: 'k' }, 'VITE_')
     expect(await readFile(path.join(covered, '.gitignore'), 'utf8')).toBe('.env*\n')
   })
 })
@@ -212,7 +208,7 @@ describe('an existing server', () => {
       )
       requests.length = 0
       const results = await setUpExistingServer(
-        { projectName: 'app', targetDir, template, server },
+        { projectName: 'app', targetDir, template, server, packageManager: { name: 'npm' } },
         aliasOnly,
       )
       return { targetDir, results, deleted: requests.filter((entry) => entry.startsWith('DELETE')) }

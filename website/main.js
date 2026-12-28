@@ -1,7 +1,9 @@
 {
-  // From each template's template.config.js in version 0.2.0.
+  // From each template's template.config.js in version 0.3.0.
   const TEMPLATES = [
     { id: 'nextjs', short: 'Next.js', name: 'Next.js + react-instantsearch', prefix: 'NEXT_PUBLIC_', dev: 'npm run dev', port: 3000 },
+    { id: 'astro', short: 'Astro', name: 'Astro + instantsearch.js', prefix: 'PUBLIC_', dev: 'npm run dev', port: 4321 },
+    { id: 'nuxt', short: 'Nuxt', name: 'Nuxt + vue-instantsearch', prefix: 'NUXT_PUBLIC_', dev: 'npm run dev', port: 3000 },
     { id: 'react', short: 'React', name: 'React + react-instantsearch', prefix: 'VITE_', dev: 'npm run dev', port: 5173 },
     { id: 'vue', short: 'Vue', name: 'Vue + vue-instantsearch', prefix: 'VITE_', dev: 'npm run dev', port: 5173 },
     { id: 'sveltekit', short: 'SvelteKit', name: 'SvelteKit + instantsearch.js', prefix: 'PUBLIC_', dev: 'npm run dev', port: 5173 },
@@ -20,10 +22,12 @@
     ['Goblet of Fire', 'J.K. Rowling, Mary GrandPré', 2000, 4.53],
     ['Deathly Hallows', 'J.K. Rowling, Mary GrandPré', 2007, 4.61],
   ];
-  const FACETS = [['J.K. Rowling', 10], ['Mary GrandPré', 8], ['Shawn E. Klein', 1], ['Bob McCabe', 1], ['David Baggett', 1], ['David Colbert', 1]];
+  const FACETS = [['J.K. Rowling', 12], ['Mary GrandPré', 8], ['Bob McCabe', 1]];
   const NOTES = {
     queryBy: 'Fields that a query searches.',
     facets: 'Fields that get a filter list on the left.',
+    ranges: 'Drag either handle or enter an exact value to narrow the results.',
+    sort: 'Choose relevance or order the books by the number of ratings.',
     title: 'The field that titles each hit, with the matches highlighted.',
     image: 'The field with an image URL, or null for no image.',
     display: 'Fields shown under the title, as Label: value.',
@@ -33,11 +37,11 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Each cover is cut from the screenshot: 60 x 88 px at x 616, y 344 + 121n.
+  // Each cover is cut from the screenshot: 60 x 88 px at x 472, y 361 + 121n.
   function cover(el, i) {
     const s = 40 / 60;
-    el.style.backgroundSize = `${1728 * s}px auto`;
-    el.style.backgroundPosition = `${-616 * s}px ${-(344 + 121 * i) * s}px`;
+    el.style.backgroundSize = `${1440 * s}px auto`;
+    el.style.backgroundPosition = `${-472 * s}px ${-(361 + 121 * i) * s}px`;
   }
   document.querySelectorAll('.cover[data-i]').forEach((el) => cover(el, Number(el.dataset.i)));
 
@@ -114,6 +118,9 @@
     if (!await add(`${span('ok', '◇')}  Typesense server?`, 60)) return;
     if (!await add(`${bar}  ${span('d', 'Spin one up locally with Docker')}`, 60)) return;
     if (!await add(bar, 200)) return;
+    if (!await add(`${span('ok', '◇')}  What would you like to search?`, 100)) return;
+    if (!await add(`${bar}  ${span('d', 'Use the sample books dataset')}`, 500)) return;
+    if (!await add(bar, 100)) return;
     if (!await spin('Scaffolding the project', `Scaffolded ${span('b', t.name)}`, 900)) return;
     if (!await spin('Starting Typesense', 'Typesense is healthy at http://localhost:8108', 800)) return;
     if (!await spin('Setting up search', 'Indexed 9979 documents into "books"', 900)) return;
@@ -135,7 +142,7 @@
       await sleep(i === 5 ? 260 : 120);
     }
     if (!alive()) return;
-    $('#count').textContent = '17 results found in 3ms';
+    $('#count').textContent = '17 results found in 1ms';
     $('#hits').innerHTML = HITS.map(([title, authors, year, rating], i) => `
       <li style="animation-delay:${i * 70}ms">
         <div class="cover" data-i="${i}"></div>

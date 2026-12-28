@@ -6,7 +6,11 @@ declare module 'vue-instantsearch/vue3/es' {
   export const AisHits: Component
   export const AisIndex: Component
   export const AisInstantSearch: Component
+  export const AisPagination: Component
+  export const AisNumericMenu: Component
+  export const AisRangeInput: Component
   export const AisRefinementList: Component
   export const AisSearchBox: Component
+  export const AisSortBy: Component
   export const AisStats: Component
 }

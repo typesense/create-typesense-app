@@ -1,6 +1,7 @@
 import { log } from '@clack/prompts'
 import { execa } from 'execa'
 import pc from 'picocolors'
+import { forPackageManager, type PackageManagerName } from '../packageManager.js'
 import type { TemplateManifest } from '../templates.js'
 
 const START_TIMEOUT_MS = 120_000
@@ -40,8 +41,10 @@ export async function runDevServer(
   projectName: string,
   targetDir: string,
   template: TemplateManifest,
+  pm: PackageManagerName = 'npm',
 ): Promise<void> {
-  const { devCommand, devUrl } = template
+  const { devUrl } = template
+  const devCommand = forPackageManager(template.devCommand, pm)
   const again = `cd ${projectName} && ${devCommand}`
 
   // Another program on the port would answer instead, and the framework would

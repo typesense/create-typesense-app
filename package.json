@@ -1,6 +1,6 @@
 {
   "name": "create-typesense-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Scaffold a working Typesense search-as-you-type app in one command — server, schema, sample data, and a browser-safe search-only API key.",
   "type": "module",
   "license": "MIT",
@@ -46,7 +46,9 @@
     "svelte",
     "sveltekit",
     "angular",
-    "vite"
+    "vite",
+    "astro",
+    "nuxt"
   ],
   "scripts": {
     "build": "tsc && chmod +x dist/index.js",
@@ -58,6 +60,7 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "e2e": "node scripts/e2e.mjs",
+    "generate": "node --no-warnings scripts/generate-seeds.mjs",
     "lint": "biome check",
     "prepare": "husky"
   },

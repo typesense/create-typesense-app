@@ -9,6 +9,7 @@ import {
   TYPESENSE_IMAGE,
 } from './constants.js'
 import type { ProjectConfig } from './config.js'
+import { forPackageManager, runScript } from './packageManager.js'
 import { packageName } from './templates.js'
 
 const LABEL_WIDTH = 13
@@ -38,7 +39,7 @@ function describeServer(config: ProjectConfig): string {
  * The resolved plan, as lines. Returned rather than printed so tests can assert
  * on it.
  */
-export function summaryLines(config: ProjectConfig): string[] {
+export function summaryLines(config: ProjectConfig, importName?: string): string[] {
   const { template, server } = config
   const local = server.kind === 'docker'
 
@@ -48,41 +49,48 @@ export function summaryLines(config: ProjectConfig): string[] {
     row('Server', describeServer(config)),
     row(
       'Collection',
-      local
-        ? `"${COLLECTION_NAME}" + ${DATASET_APPROX_COUNT} titles (downloaded)`
-        : `${
-            server.collections.length > 0
-              ? server.collections.map((name) => `"${name}"`).join(', ')
-              : 'every collection and alias on the server'
-          } ${pc.dim('(the CLI creates a search-only key)')}`,
+      importName
+        ? `${importName} (import)`
+        : local
+          ? `"${COLLECTION_NAME}" + ${DATASET_APPROX_COUNT} titles (downloaded)`
+          : `${
+              server.collections.length > 0
+                ? server.collections.map((name) => `"${name}"`).join(', ')
+                : 'every collection and alias on the server'
+            } ${pc.dim('(the CLI creates a search-only key)')}`,
     ),
-    row('Install', template.deps.map(packageName).join(', ')),
+    row(
+      'Install',
+      `${template.deps.map(packageName).join(', ')} ${pc.dim(`(with ${config.packageManager.name})`)}`,
+    ),
     '',
     row('Env file', path.join(config.projectName, template.env.file)),
     row(
       '  browser',
       PUBLIC_ENV_VARS.map((name) => `${template.env.publicPrefix}${name}`).join('\n'),
     ),
-    // An existing server's admin key is used for the run only, never written.
-    ...(local ? [row('  server', `${ADMIN_KEY_VAR} ${pc.dim('(admin — never prefixed)')}`)] : []),
   ]
 }
 
-export function nextStepsLines(config: ProjectConfig): string[] {
+export function nextStepsLines(config: ProjectConfig, imported = false): string[] {
+  const pm = config.packageManager.name
+  const dev = forPackageManager(config.template.devCommand, pm)
+  // Pads a command so that the comments line up.
+  const pad = (command: string) => command.padEnd(24)
   if (config.server.kind === 'byo') {
     return [
       `cd ${config.projectName}`,
-      `${config.template.devCommand}${pc.dim(`   # ${config.template.devUrl}`)}`,
+      `${dev}${pc.dim(`   # ${config.template.devUrl}`)}`,
       '',
       pc.dim('Change what the page searches and shows in typesense.config.json.'),
     ]
   }
   return [
     `cd ${config.projectName}`,
-    `${config.template.devCommand}${pc.dim(`   # ${config.template.devUrl} — type "hary potr"`)}`,
+    `${dev}${pc.dim(`   # ${config.template.devUrl}${imported ? '' : ' — type "hary potr"'}`)}`,
     '',
-    `npm run seed${pc.dim('             # rebuild the collection from data/books.jsonl')}`,
-    `npm run typesense:down${pc.dim('   # stop the server, keeping the indexed data')}`,
+    `${pad(runScript(pm, 'seed'))}${pc.dim(imported ? '# upsert data/documents.jsonl' : '# rebuild the collection from data/books.jsonl')}`,
+    `${pad(runScript(pm, 'typesense:down'))}${pc.dim('# stop the server, keeping the indexed data')}`,
     pc.dim('docker compose down --volumes   # ...or stop it and wipe the data too'),
   ]
 }

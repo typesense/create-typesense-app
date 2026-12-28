@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
+  ADMIN_KEY_VAR,
   COLLECTION_VAR,
   HOST_VAR,
   PORT_VAR,
@@ -47,6 +48,8 @@ export function upsertEnvContents(
   const lines = existing.length === 0 ? [] : existing.replace(/\n+$/, '').split('\n')
 
   for (const [logicalName, value] of Object.entries(values)) {
+    if (logicalName === ADMIN_KEY_VAR)
+      throw new Error('Refusing to save an admin key in a project file.')
     if (/[\r\n]/.test(value)) {
       throw new Error(
         `Refusing to write ${logicalName}: the value contains a newline, which ` +
@@ -82,7 +85,7 @@ export function parseEnvContents(contents: string): Record<string, string> {
     if (!match) continue
     const [, name, rawValue = ''] = match
     if (name === undefined) continue
-    values[name] = rawValue.trim()
+    values[name] = rawValue.trim().replace(/^(['"])(.*)\1(?:\s*#.*)?$/, '$2')
   }
   return values
 }
@@ -97,7 +100,7 @@ export async function readEnvFile(filePath: string): Promise<Record<string, stri
  * and the template cannot disagree about where Typesense is.
  *
  * Every name returned is on PUBLIC_ENV_VARS, so the writer prefixes all of them.
- * The admin key is deliberately not here — it is written separately, unprefixed.
+ * The admin key never belongs in the generated environment.
  */
 export function connectionEnvValues(
   baseUrl: string,
@@ -153,7 +156,7 @@ export async function ensureGitIgnored(filePath: string): Promise<void> {
   const separator = contents === '' || contents.endsWith('\n') ? '' : '\n'
   await writeFile(
     gitignore,
-    `${contents}${separator}\n# Typesense keys, written by create-typesense-app. Never commit them.\n/${name}\n`,
+    `${contents}${separator}\n# Local Typesense settings and data.\n/${name}\n`,
     'utf8',
   )
 }

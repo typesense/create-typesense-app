@@ -1,3 +1,4 @@
+import { withFloatStats } from './floatStats'
 import TypesenseInstantSearchAdapter from 'typesense-instantsearch-adapter'
 import config from '../typesense.config.json'
 
@@ -9,9 +10,7 @@ import config from '../typesense.config.json'
  * which can search the collections in typesense.config.json and nothing else. It
  * cannot add documents, drop a collection, or create further keys.
  *
- * The admin key sits in the same .env file WITHOUT the VITE_ prefix, and Vite
- * refuses to expose unprefixed variables to client code. Only scripts/seed.js
- * reads it.
+ * Docker generates its admin key in memory. Only the scoped key belongs here.
  */
 function required(name: string): string {
   const value: string | undefined = import.meta.env[name]
@@ -30,6 +29,12 @@ export interface SearchConfig {
   title: string
   image: string | null
   display: string[]
+  // Optional: a project made before create-typesense-app 0.3.0 has none of these.
+  /** The sort menu. `by` is a Typesense sort_by value; `null` is relevance. */
+  sort?: { label: string; by: string | null }[]
+  /** Number fields that get a min/max filter. */
+  ranges?: { field: string; label: string; type: string; stars?: boolean }[]
+  perPage?: number
 }
 
 export interface Collection {
@@ -38,9 +43,28 @@ export interface Collection {
   search: SearchConfig
 }
 
-export const collections: Collection[] = config.collections.map(({ name, search }) => ({
+function normalize(
+  search: Omit<SearchConfig, 'ranges'> & {
+    ranges?: (string | { field: string; label: string; type: string; stars?: boolean })[]
+  },
+  fields: { name: string; type: string }[],
+): SearchConfig {
+  return {
+    ...search,
+    ranges: search.ranges?.map((r) =>
+      typeof r === 'string'
+        ? {
+            field: r,
+            label: r.replace(/[_-]/g, ' '),
+            type: fields.find((f) => f.name === r)?.type ?? 'float',
+          }
+        : r,
+    ),
+  }
+}
+export const collections: Collection[] = config.collections.map(({ name, search, schema }) => ({
   name,
-  search,
+  search: normalize(search, schema.fields),
 }))
 const [first] = collections
 if (first === undefined) {
@@ -66,13 +90,16 @@ const adapter = new TypesenseInstantSearchAdapter({
    * `default_sorting_field`, which is why "hary potr" puts the best-known Harry
    * Potter book first.
    */
+  facetableFieldsWithSpecialCharacters: [
+    ...new Set(collections.flatMap(({ search }) => search.facets)),
+  ],
   additionalSearchParameters: { query_by: first.search.queryBy.join(',') },
   collectionSpecificSearchParameters: Object.fromEntries(
     collections.map(({ name, search }) => [name, { query_by: search.queryBy.join(',') }]),
   ),
 })
 
-export const searchClient = adapter.searchClient
+export const searchClient = withFloatStats(adapter.searchClient, collections)
 
 export function label(field: string): string {
   const words = field.replace(/[_-]+/g, ' ')

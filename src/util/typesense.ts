@@ -1,11 +1,12 @@
 export interface TypesenseClient {
   collectionExists(name: string): Promise<boolean>
+  getDocument(name: string, id: string): Promise<Record<string, unknown>>
   getCollection(name: string): Promise<StoredCollection>
   listCollections(): Promise<StoredCollection[]>
   listAliases(): Promise<StoredAlias[]>
   createCollection(schema: object): Promise<void>
   deleteCollection(name: string): Promise<void>
-  importDocuments(name: string, jsonl: string): Promise<string>
+  importDocuments(name: string, jsonl: string, action?: 'create' | 'upsert'): Promise<string>
   createKey(spec: KeySpec): Promise<CreatedKey>
   listKeys(): Promise<StoredKey[]>
   /** `undefined` when the server has no key with this id. */
@@ -27,9 +28,10 @@ export interface CreatedKey {
 }
 
 export interface StoredCollection {
+  metadata?: Record<string, unknown>
   name: string
   num_documents: number
-  fields: { name: string; type: string; facet?: boolean; optional?: boolean; index?: boolean }[]
+  fields: import('../steps/collection.js').CollectionSchema['fields']
   default_sorting_field?: string
 }
 
@@ -48,7 +50,11 @@ export interface StoredKey {
 export interface SearchResponse {
   found: number
   hits: { document: Record<string, unknown> }[]
-  facet_counts?: { field_name: string; counts: { value: string; count: number }[] }[]
+  facet_counts?: {
+    field_name: string
+    stats?: { min?: number; max?: number }
+    counts: { value: string; count: number }[]
+  }[]
 }
 
 export class TypesenseError extends Error {
@@ -133,6 +139,13 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
       return status === 200
     },
 
+    async getDocument(name, id) {
+      return requestJson<Record<string, unknown>>(
+        'GET',
+        `/collections/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}`,
+      )
+    },
+
     async getCollection(name) {
       return requestJson<StoredCollection>('GET', `/collections/${encodeURIComponent(name)}`)
     },
@@ -157,11 +170,11 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
       await request('DELETE', `/collections/${encodeURIComponent(name)}`, { allow404: true })
     },
 
-    async importDocuments(name, jsonl) {
+    async importDocuments(name, jsonl, action = 'upsert') {
       // action=upsert makes a re-import over existing documents safe.
       const { text } = await request(
         'POST',
-        `/collections/${encodeURIComponent(name)}/documents/import?action=upsert`,
+        `/collections/${encodeURIComponent(name)}/documents/import?action=${action}`,
         { body: jsonl, contentType: 'text/plain' },
       )
       return text
@@ -190,6 +203,20 @@ export function createTypesenseClient(baseUrl: string, apiKey: string): Typesens
 
     async search(name, params) {
       const query = new URLSearchParams(params).toString()
+      if (query.length > 3500) {
+        const { results } = await requestJson<{
+          results: (SearchResponse & { code?: number; error?: string })[]
+        }>('POST', '/multi_search', {
+          contentType: 'application/json',
+          body: JSON.stringify({
+            searches: [{ collection: name, ...params, per_page: Number(params.per_page ?? 10) }],
+          }),
+        })
+        const result = results[0]
+        if (!result) throw new Error('Missing Typesense search response.')
+        if (result.error) throw new TypesenseError(redact(result.error), result.code ?? 500)
+        return result
+      }
       return requestJson<SearchResponse>(
         'GET',
         `/collections/${encodeURIComponent(name)}/documents/search?${query}`,

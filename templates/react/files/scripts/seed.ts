@@ -1,29 +1,95 @@
-/**
- * Rebuilds the collection from data/books.jsonl.
- *
- * Idempotent: it drops the collection, recreates it from the schema in
- * typesense.config.json, and re-imports every document. Run it after editing the
- * schema or the data.
- *
- *   npm run seed
- *
- * This is the only file that uses the admin key. Note the variable it reads —
- * TYPESENSE_API_KEY, with no VITE_ prefix — so Vite never bundles it
- * into anything the browser downloads.
- */
+// In the create-typesense-app repo, this file is generated from scripts/seed/seed.ts
+// by `npm run generate`. Edit that file instead.
+// Run npm run seed to reload the local dataset. Only the books demo is recreated.
+import { execFileSync } from 'node:child_process'
+import { createReadStream } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+// Normalize book records before sampling and indexing, including file upserts.
+// Keep all other strings (especially document IDs) as supplied.
+function trimBookAuthors(book: Record<string, unknown>) {
+  if (typeof book.title === 'string' && Array.isArray(book.authors)) {
+    book.authors = book.authors.map((name: unknown) =>
+      typeof name === 'string' ? name.trim() : name,
+    )
+  }
+  return book
+}
+
+// The sample selects a schema. Later rows must still fit that schema, including array items.
+function fits(value: unknown, type?: string): boolean {
+  if (value === null) return true
+  if (type === 'geopoint')
+    return (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      value.every(
+        (v, i) =>
+          typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= (i === 0 ? 90 : 180),
+      )
+    )
+  if (type && type.endsWith('[]') !== Array.isArray(value)) return false
+  if (Array.isArray(value))
+    return value.every((item) => typeof item !== 'object' && fits(item, type?.replace('[]', '')))
+  if (typeof value === 'object') return false
+  if (
+    typeof value === 'number' &&
+    (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+  )
+    return false
+  if (type === 'float' && typeof value === 'number' && Number.isInteger(value))
+    return Math.fround(value) === value
+  if (type === 'int32' || type === 'int64')
+    return (
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      (type === 'int64' || (value >= -2147483648 && value <= 2147483647))
+    )
+  return true
+}
+
+// JSON strings can contain U+2028 and U+2029. Only LF separates JSONL records.
+async function* jsonLines(input: AsyncIterable<string>) {
+  let first = true
+  let pending = ''
+  for await (const chunk of input) {
+    const lines = (first ? chunk.replace(/^\uFEFF/, '') : chunk).split('\n')
+    first = false
+    lines[0] = pending + lines[0]
+    pending = lines.pop() ?? ''
+    for (const line of lines) if (line.trim()) yield line
+  }
+  if (pending.trim()) yield pending
+}
+
+type Config = {
+  dataset?: string
+  collections: {
+    name: string
+    schema: { name: string; fields: { name: string; type: string }[] }
+  }[]
+}
+type StoredKeys = { keys?: { id: number; description: string; value_prefix: string }[] }
+type Request = (
+  method: string,
+  endpoint: string,
+  body?: string,
+  contentType?: string,
+) => Promise<string>
+
+/** The env file the framework reads, and the prefix that makes a variable public. */
+const ENV_FILE = '.env'
+const PUBLIC_PREFIX = 'VITE_'
 
 /**
  * Tags the browser-safe key so this script can find its own and avoid piling up a
  * new one on every run. Must match what create-typesense-app uses.
  */
 const SEARCH_KEY_DESCRIPTION = 'create-typesense-app search-only key'
-const ENV_FILE = '.env'
-const SEARCH_KEY_VAR = 'VITE_TYPESENSE_SEARCH_ONLY_API_KEY'
+const SEARCH_KEY_VAR = `${PUBLIC_PREFIX}TYPESENSE_SEARCH_ONLY_API_KEY`
 
 /**
- * Reads .env into process.env.
+ * Reads the env file into process.env.
  *
  * Hand-rolled rather than using a library or Node's --env-file so this script
  * runs the same way on every Node version the project might be on.
@@ -41,30 +107,41 @@ async function loadEnv(file: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await loadEnv('.env')
+  await loadEnv(ENV_FILE)
 
-  const config = JSON.parse(await readFile('typesense.config.json', 'utf8')) as {
-    collections: { name: string; schema: { name: string } }[]
-  }
+  const config = JSON.parse(await readFile('typesense.config.json', 'utf8')) as Config
   const collection = config.collections[0]
   if (collection === undefined) {
     throw new Error('typesense.config.json lists no collections. Re-run create-typesense-app.')
   }
   const collectionName = collection.name
 
-  // Coalesced rather than checked for undefined so the type stays `string` inside
-  // the request helper below.
-  const adminApiKey = process.env.TYPESENSE_API_KEY ?? ''
-  if (adminApiKey === '') {
-    throw new Error(
-      'TYPESENSE_API_KEY is missing from .env. It is the admin key, and only this script uses it.',
-    )
-  }
-
-  const host = process.env.VITE_TYPESENSE_HOST ?? 'localhost'
-  const port = process.env.VITE_TYPESENSE_PORT ?? '8108'
-  const protocol = process.env.VITE_TYPESENSE_PROTOCOL ?? 'http'
+  const host = process.env[`${PUBLIC_PREFIX}TYPESENSE_HOST`] ?? 'localhost'
+  const port = process.env[`${PUBLIC_PREFIX}TYPESENSE_PORT`] ?? '8108'
+  const protocol = process.env[`${PUBLIC_PREFIX}TYPESENSE_PROTOCOL`] ?? 'http'
   const baseUrl = `${protocol}://${host}:${port}`
+
+  const compose = (...args: string[]) =>
+    execFileSync('docker', ['compose', ...args], { encoding: 'utf8' }).trim()
+  if (host !== '127.0.0.1' || baseUrl !== `http://${compose('port', 'typesense', '8108')}`)
+    throw new Error('Start this project’s local Docker server before seeding.')
+  // Compose returns as soon as the container starts, before the index is ready.
+  const deadline = Date.now() + 60_000
+  while (true) {
+    const ready = await fetch(`${baseUrl}/health`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(2000),
+    }).then(
+      (r) => r.ok,
+      () => false,
+    )
+    if (ready) break
+    if (Date.now() >= deadline)
+      throw new Error('Timed out waiting for local Typesense to become healthy.')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  const adminApiKey = compose('exec', '-T', 'typesense', 'cat', '/run/typesense/key')
+  if (!/^[a-zA-Z0-9_-]+$/.test(collectionName)) throw new Error('Invalid collection name.')
 
   async function typesense(
     method: string,
@@ -74,64 +151,97 @@ async function main(): Promise<void> {
   ): Promise<string> {
     const response = await fetch(`${baseUrl}${endpoint}`, {
       method,
+      redirect: 'error',
       headers: { 'X-TYPESENSE-API-KEY': adminApiKey, 'Content-Type': contentType },
       body,
     })
     const text = await response.text()
     // 404 is fine: dropping a collection that is not there yet.
-    if (!response.ok && response.status !== 404) {
+    if (!response.ok && !(response.status === 404 && (method === 'DELETE' || method === 'GET'))) {
       throw new Error(`Typesense replied ${response.status} to ${method} ${endpoint}: ${text}`)
     }
     return text
   }
 
-  const datasetPath = path.join('data', 'books.jsonl')
-  const jsonl = await readFile(datasetPath, 'utf8').catch(() => {
-    throw new Error(
-      `${datasetPath} is missing. Download it with:\n` +
-        '  curl -L https://dl.typesense.org/datasets/books.jsonl.gz | gunzip > data/books.jsonl',
-    )
+  const datasetPath = path.join('data', config.dataset ? 'documents.jsonl' : 'books.jsonl')
+  const input = createReadStream(datasetPath, { encoding: 'utf8' })
+  await new Promise<void>((resolve, reject) => {
+    input.once('open', () => resolve())
+    input.once('error', reject)
   })
-
-  console.log(`Rebuilding "${collectionName}" at ${baseUrl}`)
-
-  // Drop first: Typesense will not retrofit an existing collection to a new schema.
-  await typesense('DELETE', `/collections/${collectionName}`)
-  await typesense('POST', '/collections', JSON.stringify(collection.schema))
-  console.log('  created the collection from typesense.config.json')
-
-  const result = await typesense(
-    'POST',
-    `/collections/${collectionName}/documents/import?action=upsert`,
-    jsonl,
-    'text/plain',
-  )
-
-  // The import replies with one JSON object per line: a 200 does not mean success.
-  let imported = 0
-  const failures: string[] = []
-  for (const line of result.split('\n')) {
-    if (line.trim() === '') continue
-    try {
-      const outcome = JSON.parse(line) as { success?: boolean; error?: string }
-      if (outcome.success === true) imported += 1
-      else failures.push(outcome.error ?? 'unknown error')
-    } catch {
-      failures.push(`unparseable response line: ${line.slice(0, 80)}`)
+  const endpoint = `/collections/${collectionName}`
+  if (!config.dataset && collectionName !== 'books')
+    throw new Error('Only the bundled books demo can be recreated.')
+  const existing = JSON.parse(await typesense('GET', endpoint))
+  if (existing.name && existing.name !== collectionName)
+    throw new Error('Refusing to seed through a collection alias.')
+  if (!config.dataset && existing.name) {
+    if (existing.metadata?.['create-typesense-app'] !== 'books-demo')
+      throw new Error('Refusing to replace a collection not created by the books demo.')
+    await typesense('DELETE', endpoint)
+  }
+  if (!existing.name || !config.dataset) {
+    const schema = config.dataset
+      ? collection.schema
+      : { ...collection.schema, metadata: { 'create-typesense-app': 'books-demo' } }
+    await typesense('POST', '/collections', JSON.stringify(schema))
+  }
+  const fields: { name: string; type: string }[] =
+    existing.name && config.dataset ? existing.fields : collection.schema.fields
+  const types = new Map(fields.map((f) => [f.name, f.type]))
+  let imported = 0,
+    failed = 0
+  const batch: string[] = []
+  async function flush() {
+    if (!batch.length) return
+    const result = await typesense(
+      'POST',
+      `${endpoint}/documents/import?action=upsert`,
+      batch.join('\n'),
+      'text/plain',
+    )
+    for (const line of result.trim().split('\n')) {
+      if (JSON.parse(line).success) imported++
+      else failed++
     }
+    batch.length = 0
   }
-
-  if (failures.length > 0) {
-    console.error(`  ${failures.length} documents failed to index:`)
-    for (const failure of failures.slice(0, 5)) console.error(`    - ${failure}`)
-    process.exit(1)
+  for await (const line of jsonLines(input)) {
+    let doc: Record<string, unknown>
+    try {
+      doc = JSON.parse(line)
+      if (config.dataset) {
+        if (
+          !doc ||
+          typeof doc.id !== 'string' ||
+          !doc.id ||
+          typeof doc !== 'object' ||
+          Array.isArray(doc) ||
+          !Object.entries(doc).every(([key, value]) => fits(value, types.get(key)))
+        ) {
+          failed++
+          continue
+        }
+      }
+    } catch {
+      failed++
+      continue
+    }
+    batch.push(JSON.stringify(trimBookAuthors(doc)))
+    if (batch.length === 500) await flush()
   }
-
-  console.log(`  indexed ${imported} documents`)
+  await flush()
+  console.log(`${imported} imported, ${failed} failed`)
+  if (config.dataset && failed)
+    console.error(
+      'Check that each seed row has a stable, nonempty string id and matches the collection schema.',
+    )
+  if (!imported) throw new Error('No documents indexed.')
+  if (failed) process.exitCode = 1
 
   await ensureSearchOnlyKey(typesense, collectionName)
 
-  console.log('\nDone. Try searching for "hary potr".')
+  console.log('Done.')
 }
 
 /**
@@ -145,21 +255,15 @@ async function main(): Promise<void> {
  * Note what the key is allowed to do: search documents, in one collection. That is
  * the only key the browser ever receives.
  */
-async function ensureSearchOnlyKey(
-  typesense: (
-    method: string,
-    endpoint: string,
-    body?: string,
-    contentType?: string,
-  ) => Promise<string>,
-  collectionName: string,
-): Promise<void> {
+async function ensureSearchOnlyKey(typesense: Request, collectionName: string): Promise<void> {
   const configured = process.env[SEARCH_KEY_VAR] ?? ''
 
-  const { keys = [] } = JSON.parse(await typesense('GET', '/keys')) as {
-    keys?: { id: number; description: string; value_prefix: string }[]
-  }
-  const ours = keys.filter((key) => key.description === SEARCH_KEY_DESCRIPTION)
+  const { keys = [] } = JSON.parse(await typesense('GET', '/keys')) as StoredKeys
+  const ours = keys.filter(
+    (key) =>
+      key.description === SEARCH_KEY_DESCRIPTION ||
+      key.description === `${SEARCH_KEY_DESCRIPTION} for ${path.basename(process.cwd())}`,
+  )
 
   // Typesense exposes only a prefix of an existing key, which is enough to tell
   // whether the one in the env file is still the live one.
@@ -181,9 +285,9 @@ async function ensureSearchOnlyKey(
         collections: [collectionName],
       }),
     ),
-  ) as { value?: string }
+  ) as { value?: unknown }
 
-  if (created.value === undefined || created.value === '') {
+  if (typeof created.value !== 'string' || created.value === '') {
     throw new Error('Typesense created a search-only key but returned no value for it.')
   }
 

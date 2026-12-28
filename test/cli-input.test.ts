@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseCliArgs, validateServerUrl } from '../src/cli.js'
 import { DEFAULT_PORT } from '../src/constants.js'
-import { validateProjectName, validateTargetDir } from '../src/prompts.js'
+import { emptyCollectionsMessage, validateProjectName, validateTargetDir } from '../src/prompts.js'
 import { markRunStarted } from '../src/util/state.js'
 
 /** What the CLI accepts from the command line and the first prompts. */
@@ -58,6 +58,27 @@ describe('the server URL', () => {
     expect(validateServerUrl('')).toMatch(/required/)
     expect(validateServerUrl('localhost:8108')).toBeDefined()
     expect(validateServerUrl('ftp://host')).toMatch(/http/)
+  })
+})
+
+describe('empty collection guidance', () => {
+  it.each([
+    'http://localhost:8108',
+    'http://127.0.0.1:8108',
+    'http://[::1]:8108',
+    'https://search.example.com',
+    'https://cluster.typesense.net.example.com',
+  ])('points %s to the server API', (url) => {
+    const message = emptyCollectionsMessage(url)
+    expect(message).toContain(url)
+    expect(message).toContain('Typesense API')
+    expect(message).not.toContain('Cloud')
+  })
+
+  it('points a Typesense Cloud host to the dashboard', () => {
+    expect(emptyCollectionsMessage('https://xyz.a1.typesense.net:443')).toContain(
+      'Typesense Cloud dashboard',
+    )
   })
 })
 

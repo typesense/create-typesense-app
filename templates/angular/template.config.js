@@ -9,10 +9,21 @@ export default {
   // No SSR: the search runs in the browser, and a server render would only show
   // an empty page before it. --routing false: one page reads ?collection= instead.
   scaffold:
-    'npx --yes @angular/cli@22.3.0 new {{dir}} --defaults --skip-install --skip-git --no-ssr --style css --routing false --ai-config none --interactive false',
+    'npx --yes @angular/cli@22.3.0 new {{dir}} --defaults --skip-install --skip-git --no-ssr --style css --routing false --ai-config none --interactive false --package-manager {{pm}}',
 
   // angular-instantsearch is deprecated; the plain library's connectors feed signals.
-  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'instantsearch.js@4.123.1'],
+  // Two peer dependencies that npm, pnpm and Bun install on their own, and Yarn
+  // does not, so the template lists them. typesense and
+  // typesense-instantsearch-adapter import @babel/runtime. instantsearch.js takes
+  // its search parameter types from algoliasearch. The page never imports
+  // algoliasearch, so it is not in the bundle.
+  deps: [
+    '@babel/runtime@7.29.15',
+    'algoliasearch@5.65.0',
+    'typesense@3.3.0',
+    'typesense-instantsearch-adapter@3.0.4',
+    'instantsearch.js@4.123.1',
+  ],
   // Nothing extra: the seed script is plain JS, so Node runs it directly. It is
   // .mjs because the Angular starter's package.json is not "type": "module".
   devDeps: [],

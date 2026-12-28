@@ -1,3 +1,4 @@
+import { withFloatStats } from './floatStats.js'
 import TypesenseInstantSearchAdapter from 'typesense-instantsearch-adapter'
 import config from '../typesense.config.json'
 
@@ -9,9 +10,7 @@ import config from '../typesense.config.json'
  * which can search the collections in typesense.config.json and nothing else. It cannot add
  * documents, drop the collection, or create further keys.
  *
- * The admin key sits in the same .env file WITHOUT the VITE_ prefix, and Vite
- * refuses to expose unprefixed variables to client code. Only scripts/seed.js
- * reads it.
+ * Docker generates its admin key in memory. Only the scoped key belongs here.
  */
 function required(name) {
   const value = import.meta.env[name]
@@ -28,7 +27,21 @@ function required(name) {
  * where `search` is `{ queryBy, facets, title, image, display }`. Written by
  * create-typesense-app; edit freely.
  */
-export const collections = config.collections.map(({ name, search }) => ({ name, search }))
+export const collections = config.collections.map(({ name, search, schema }) => ({
+  name,
+  search: {
+    ...search,
+    ranges: search.ranges?.map((r) =>
+      typeof r === 'string'
+        ? {
+            field: r,
+            label: r.replace(/[_-]/g, ' '),
+            type: schema.fields.find((f) => f.name === r)?.type ?? 'float',
+          }
+        : r,
+    ),
+  },
+}))
 if (collections.length === 0) {
   throw new Error('typesense.config.json lists no collections. Re-run create-typesense-app.')
 }
@@ -52,10 +65,13 @@ const adapter = new TypesenseInstantSearchAdapter({
    * `default_sorting_field`, which is why "hary potr" puts the best-known Harry
    * Potter book first.
    */
+  facetableFieldsWithSpecialCharacters: [
+    ...new Set(collections.flatMap(({ search }) => search.facets)),
+  ],
   additionalSearchParameters: { query_by: collections[0].search.queryBy.join(',') },
   collectionSpecificSearchParameters: Object.fromEntries(
     collections.map(({ name, search }) => [name, { query_by: search.queryBy.join(',') }]),
   ),
 })
 
-export const searchClient = adapter.searchClient
+export const searchClient = withFloatStats(adapter.searchClient, collections)

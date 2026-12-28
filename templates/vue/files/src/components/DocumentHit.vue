@@ -24,7 +24,12 @@ function hide(event: Event) {
   <article class="hit">
     <img v-if="image !== ''" class="cover" :src="image" alt="" loading="lazy" @error="hide" />
     <div class="hit-body">
-      <h2 class="title"><AisHighlight :attribute="search.title" :hit="hit" /></h2>
+      <h2 class="title">
+        <template v-if="Array.isArray(hit[search.title]) || (search.title.includes('.') && Object.hasOwn(hit, search.title))">
+          {{ format(hit[search.title]) }}
+        </template>
+        <AisHighlight v-else :attribute="search.title" :hit="hit" />
+      </h2>
       <dl class="fields">
         <div v-for="[field, value] in details" :key="field" class="field">
           <dt>{{ label(field) }}</dt>

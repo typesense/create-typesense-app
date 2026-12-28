@@ -1,3 +1,4 @@
+import type { PackageManager } from './packageManager.js'
 import type { TemplateManifest } from './templates.js'
 
 /**
@@ -26,6 +27,8 @@ export interface ProjectConfig {
   targetDir: string
   template: TemplateManifest
   server: ServerConfig
+  /** Installs the dependencies, and runs the scripts in the next steps. */
+  packageManager: PackageManager
 }
 
 /** A project on a local server, which the CLI starts and seeds. */
