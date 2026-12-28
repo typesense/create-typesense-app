@@ -82,15 +82,15 @@ describe.skipIf(!docker.available)('the search key in the env file, on a real Ty
     expect(result.facet_counts?.[0]?.counts.map(({ value }) => value)).toEqual(['J.K. Rowling'])
   })
 
-  it('reports an untouched demo as unchanged and refuses unmarked collections', async () => {
+  it('creates the demo guide once and refuses unmarked collections', async () => {
     const { generateGuide } = await import('../src/steps/agents.js')
-    const { syncProject } = await import('../src/steps/sync.js')
     const { demoCollectionExists, loadBooksSchema } = await import('../src/steps/collection.js')
     const admin = createTypesenseClient(server.baseUrl, server.adminKey)
     await generateGuide(config)
-    const lines: string[] = []
-    await syncProject(config.targetDir, server.adminKey, true, (line) => lines.push(line))
-    expect(lines).toEqual(['books — 6 unchanged'])
+    await generateGuide(config)
+    const { readFile } = await import('node:fs/promises')
+    const guide = await readFile(path.join(config.targetDir, 'AGENTS.md'), 'utf8')
+    expect(guide.match(/## Typesense collections/g)).toHaveLength(1)
     const books = await loadBooksSchema()
     expect(await demoCollectionExists(admin, books.name)).toBe(true)
     const custom = { ...books, name: 'custom_books' }
@@ -133,16 +133,15 @@ describe.skipIf(!docker.available)('the search key in the env file, on a real Ty
 })
 
 it.skipIf(!docker.available)(
-  'imports a real file, filters by price and syncs server edits without changing developer notes',
+  'imports a real file, filters by price and generates project guides',
   async () => {
-    const { readFile, appendFile } = await import('node:fs/promises')
+    const { readFile } = await import('node:fs/promises')
     const { prepareDataset, importDataset } = await import('../src/steps/importData.js')
     const { inspectCollection, setUpExistingServer } = await import(
       '../src/steps/existingServer.js'
     )
     const { generateGuide } = await import('../src/steps/agents.js')
-    const { syncProject } = await import('../src/steps/sync.js')
-    const dir = await mkdtemp(path.join(tmpdir(), 'cta-sync-'))
+    const dir = await mkdtemp(path.join(tmpdir(), 'cta-import-'))
     const file = path.join(dir, 'products.json')
     await writeFile(
       file,
@@ -175,50 +174,11 @@ it.skipIf(!docker.available)(
       env.NEXT_PUBLIC_TYPESENSE_SEARCH_ONLY_API_KEY!,
     )
     expect((await browser.search('products', { q: '*', filter_by: 'price:=[2..4]' })).found).toBe(1)
-    const configPath = path.join(dir, 'typesense.config.json'),
-      agents = path.join(dir, 'AGENTS.md')
-    const original = JSON.parse(await readFile(configPath, 'utf8'))
-    const search = original.collections[0].search
-    search.sort.push({ label: 'Recent', by: '_eval(year:>1990):desc' })
-    search.display = ['price', 'year', 'name']
-    search.title = 'brand'
-    search.ranges[0].label = 'Price in USD'
-    await writeFile(configPath, JSON.stringify(original))
-    await appendFile(agents, '\nKeep these notes.\n')
-    const previous = await readFile(agents, 'utf8')
-    const response = await fetch(`${server.baseUrl}/collections/products`, {
-      method: 'PATCH',
-      headers: { 'X-TYPESENSE-API-KEY': server.adminKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: [
-          { name: 'year', drop: true },
-          { name: 'category', type: 'string', facet: true, optional: true },
-        ],
-      }),
-    })
-    expect(response.ok).toBe(true)
-    const messages: string[] = []
-    await syncProject(dir, server.adminKey, true, (line) => messages.push(line))
-    expect(await readFile(agents, 'utf8')).toBe(previous)
-    expect(await readFile(configPath, 'utf8')).toBe(JSON.stringify(original))
-    expect(messages.join(' ')).toContain('- year')
-    await syncProject(dir, server.adminKey, false, () => {})
-    const synced = JSON.parse(await readFile(configPath, 'utf8')).collections[0]
-    expect(synced.search).toMatchObject({
-      title: 'brand',
-      facets: ['category'],
-      display: ['price', 'name', 'category'],
-      ranges: [{ field: 'price', label: 'Price in USD' }],
-    })
-    expect(synced.search.sort).not.toContainEqual({ label: 'Recent', by: '_eval(year:>1990):desc' })
-    const guide = await readFile(agents, 'utf8')
-    expect(guide).toContain('Keep these notes.')
-    expect(guide).toContain('| category |')
-    expect(guide).not.toContain('| year |')
+    const guide = await readFile(path.join(dir, 'AGENTS.md'), 'utf8')
+    expect(guide).toContain('### products')
+    expect(guide).toContain('| price | float | range, display, sort |')
     expect(guide).not.toContain(server.adminKey)
-    const second: string[] = []
-    await syncProject(dir, server.adminKey, true, (line) => second.push(line))
-    expect(second).toEqual(['products — 4 unchanged'])
+    expect(await readFile(path.join(dir, 'CLAUDE.md'), 'utf8')).toContain('@AGENTS.md')
   },
   30000,
 )

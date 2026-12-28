@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { parseCliArgs } from '../src/cli.js'
-import { managedSection, replaceSection } from '../src/steps/agents.js'
 import {
   inferSchema,
   prepareDataset,
@@ -11,26 +10,15 @@ import {
   checkDestination,
 } from '../src/steps/importData.js'
 import { inferSearchConfig } from '../src/steps/searchConfig.js'
-import { mergeCollection } from '../src/steps/sync.js'
 import type { TypesenseClient } from '../src/util/typesense.js'
 
-it('separates discovery, sync and imports', () => {
-  expect(parseCliArgs(['sync', '--dry-run', '--api-key-stdin'])).toMatchObject({
-    sync: true,
-    dryRun: true,
-    apiKeyStdin: true,
-  })
+it('separates discovery and imports', () => {
   expect(parseCliArgs(['--data', 'p.json', '--collection', 'items', '--upsert'])).toMatchObject({
     data: 'p.json',
     collection: 'items',
     upsert: true,
   })
-  for (const args of [
-    ['--upsert'],
-    ['--dry-run'],
-    ['sync', '--data', 'a.json'],
-    ['--data', 'p.json', '--collections', 'items'],
-  ])
+  for (const args of [['--upsert'], ['--dry-run'], ['--data', 'p.json', '--collections', 'items']])
     expect(() => parseCliArgs(args)).toThrow()
 })
 
@@ -110,40 +98,6 @@ it('requires an explicit compatible upsert and refuses aliases', async () => {
   await expect(
     checkDestination(client, inferSchema('items', [{ name: 42 }]), true),
   ).rejects.toThrow(/Incompatible/)
-})
-
-it('merges fields without undoing manual exclusions, order, title or labels', () => {
-  const schema = inferSchema('products', [
-    { name: 'A', brand: 'B', description: 'C', price: 5, legacy: 'a' },
-    { name: 'D', brand: 'E', price: 10 },
-  ])
-  const search = inferSearchConfig(schema)
-  search.queryBy = ['brand']
-  search.title = 'brand'
-  search.display = ['price', 'name', 'legacy']
-  search.ranges[0]!.label = 'USD'
-  const fields = [
-    ...schema.fields.filter((f) => f.name !== 'legacy'),
-    { name: 'color', type: 'string', facet: true },
-    { name: 'rating', type: 'float', facet: true },
-  ]
-  const next = { ...schema, fields, num_documents: 2 }
-  const result = mergeCollection(
-    { name: 'products', schema, search },
-    { name: 'products', fields, schema: next, search: inferSearchConfig(next), documents: 2 },
-    vi.fn(),
-  )
-  expect(result.search).toMatchObject({
-    title: 'brand',
-    queryBy: ['brand', 'color'],
-    facets: ['color'],
-    display: ['price', 'name', 'color', 'rating'],
-    ranges: [{ label: 'USD' }, { field: 'rating' }],
-  })
-  const block = managedSection({ collections: [result] })
-  expect(block).toContain('| rating | float | 4 stars and up')
-  expect(replaceSection(`before\n${block}\nafter`, 'new')).toBe('before\nnew\nafter')
-  expect(() => replaceSection('<!-- typesense:sync:start -->', 'new')).toThrow(/markers/)
 })
 
 it('rejects oversized arrays before parsing and unsafe collection patterns', async () => {
@@ -252,44 +206,6 @@ it('allows numeric array widening and refuses unsearchable upserts before writin
   expect(client.importDocuments).not.toHaveBeenCalled()
 })
 
-it('preserves compound sorts, explicit facets, stored fields and exclusions across numeric widening', () => {
-  const schema = {
-    name: 'items',
-    fields: [
-      { name: 'name', type: 'string' },
-      { name: 'size', type: 'int32', facet: true },
-      { name: 'in_stock', type: 'bool', facet: true },
-      { name: 'loc', type: 'geopoint' },
-      { name: 'cost', type: 'int32', facet: true },
-      { name: 'old', type: 'int32' },
-    ],
-  }
-  const sort = [
-    'size:asc, cost:desc',
-    'size(missing_values:last):asc',
-    '_eval([(in_stock:true):3,(in_stock:false):2]):desc,size:asc',
-    'loc(48.85,2.34):asc',
-  ].map((by) => ({ label: by, by }))
-  const search = {
-    ...inferSearchConfig(schema),
-    image: 'photo_url',
-    display: ['id', 'blurb', 'old'],
-    facets: ['in_stock', 'size'],
-    ranges: [],
-    sort: [...sort, { label: 'old', by: 'size:desc, old:asc' }],
-  }
-  const fields = schema.fields
-    .filter((f) => f.name !== 'old')
-    .map((f) => (f.name === 'cost' ? { ...f, type: 'float' } : f))
-  const next = { ...schema, fields, num_documents: 50 }
-  const merged = mergeCollection(
-    { name: 'items', schema, search },
-    { name: 'items', fields, schema: next, search: inferSearchConfig(next), documents: 50 },
-    vi.fn(),
-  )
-  expect(merged.search).toEqual({ ...search, display: ['id', 'blurb'], sort })
-})
-
 it('displays unsupported numeric names without requesting invalid expressions', () => {
   const search = inferSearchConfig({
     name: 'items',
@@ -301,37 +217,6 @@ it('displays unsupported numeric names without requesting invalid expressions', 
   expect(search.display).toEqual(['Price (USD)'])
   expect(search.ranges).toEqual([])
   expect(search.sort.map((s) => s.by)).toEqual([null])
-})
-
-it('preserves legacy ranges and drops missing and unindexed sort fields', () => {
-  const name = 'products'
-  const fields = [
-    { name: 'name', type: 'string' },
-    { name: 'created_at', type: 'int64', facet: true },
-    { name: 'stock', type: 'int32', facet: true },
-    { name: 'year', type: 'int32', index: false, sort: true },
-  ]
-  const schema = { name, fields, num_documents: 2 }
-  const search = inferSearchConfig(schema)
-  const custom = {
-    ...search,
-    ranges: ['created_at', 'stock'] as unknown as typeof search.ranges,
-    sort: [
-      ...search.sort,
-      { by: '__v:desc', label: 'Version' },
-      { by: 'year:desc', label: 'Year' },
-    ],
-  }
-  const merged = mergeCollection(
-    { name, schema, search: custom },
-    { name, schema, fields, documents: 2, search: { ...search, ranges: [] } },
-    vi.fn(),
-  )
-  expect(merged.search.sort).toEqual(search.sort)
-  expect(merged.search.ranges.map((r) => [r.field, r.type])).toEqual([
-    ['created_at', 'int64'],
-    ['stock', 'int32'],
-  ])
 })
 
 it('samples the first 500 distinct normalized IDs on create and accepts a UTF-8 BOM', async () => {
@@ -392,35 +277,6 @@ it('uses destination types for empty arrays, geopoints and generated embeddings'
   expect(fits(samples[0]?.loc, 'geopoint')).toBe(true)
   expect(fits([100, 2], 'geopoint')).toBe(false)
   expect(fits([1], 'geopoint')).toBe(false)
-})
-
-it('syncs field options, keeps joins and numeric array ranges and respects hybrid search', () => {
-  const name = 'shoes'
-  const schema = {
-    name,
-    fields: [
-      { name: 'name', type: 'string' },
-      { name: 'sizes', type: 'int32[]', facet: true },
-    ],
-  }
-  const fields = [
-    { ...schema.fields[0]!, infix: true, locale: 'fr' },
-    schema.fields[1]!,
-    { name: 'embedding', type: 'float[]', num_dim: 384, embed: { from: ['name'] } },
-  ]
-  const next = { name, fields, num_documents: 2 }
-  const current = { name, fields, schema: next, search: inferSearchConfig(next), documents: 2 }
-  expect(current.search.display).not.toContain('embedding')
-  const search = inferSearchConfig(schema)
-  search.sort.push({ label: 'Brand', by: '$brands(rank:asc)' })
-  search.ranges.push({ field: 'sizes', type: 'int32[]', label: 'Size' })
-  const report = vi.fn()
-  const merged = mergeCollection({ name, schema, search }, current, report)
-  expect(merged.search).toEqual(search)
-  expect(merged.schema.fields).toEqual(fields)
-  expect(report).toHaveBeenCalledWith(expect.stringContaining('~ name'))
-  merged.search.queryBy.push('embedding')
-  expect(mergeCollection(merged, current, report).search.queryBy).toEqual(['name', 'embedding'])
 })
 
 it('removes range connector noise without changing integers or small scores', async () => {
@@ -516,39 +372,7 @@ it('supports auto fields but still checks the concrete type when present', async
   await expect(checkDestination(client, schema, true)).rejects.toThrow(/price/)
 })
 
-it('preserves wildcard and object queries, indexing options and delayed slider discovery', () => {
-  const name = 'books'
-  const schema = {
-    name,
-    fields: [
-      { name: 'title_en', type: 'string' },
-      { name: 'author.name', type: 'string' },
-      { name: 'notes', type: 'string' },
-    ],
-  }
-  const search = { ...inferSearchConfig(schema), queryBy: ['title*', 'author'] }
-  const fields = [
-    { name: 'title_en', type: 'string', stem: true, symbols_to_index: ['+'] },
-    ...schema.fields.slice(1),
-    { name: 'rating', type: 'float', facet: true },
-  ]
-  const next = { name, fields, num_documents: 1 }
-  const current = { name, fields, schema: next, documents: 1, search: inferSearchConfig(next) }
-  const early = mergeCollection(
-    { name, schema, search },
-    { ...current, search: { ...current.search, ranges: [] } },
-    vi.fn(),
-  )
-  expect(early.search.queryBy).toEqual(search.queryBy)
-  expect(early.schema.fields[0]).toMatchObject({ stem: true, symbols_to_index: ['+'] })
-  expect(early.pendingRanges).toEqual(['rating'])
-  const ready = mergeCollection(early, current, vi.fn())
-  expect(ready.search.ranges.map((r) => r.field)).toEqual(['rating'])
-  ready.search.ranges = []
-  expect(mergeCollection(ready, current, vi.fn()).search.ranges).toEqual([])
-})
-
-it('updates linked agent guides once and reads quoted connection values', async () => {
+it('preserves notes in linked agent guides and reads quoted connection values', async () => {
   const { symlink } = await import('node:fs/promises')
   const { agentFiles } = await import('../src/steps/agents.js')
   const { parseEnvContents } = await import('../src/steps/env.js')
@@ -563,7 +387,7 @@ it('updates linked agent guides once and reads quoted connection values', async 
   const files = await agentFiles(dir, { collections: [] })
   expect(files.size).toBe(1)
   expect(files.get(file)).toContain('My notes')
-  expect(files.get(file)).toContain('typesense:sync:start')
+  expect(files.get(file)).toContain('## Typesense collections')
 })
 
 it('keeps active bounds usable across disjunctive range requests without altering cached stats', async () => {

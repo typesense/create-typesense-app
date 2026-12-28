@@ -131,8 +131,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--indigo); outlin
 .rail::before, .rail::after { content: ""; box-sizing: border-box; position: absolute; top: -5px; width: 13px; height: 13px; border-radius: 50%; border: 1px solid white; background: #ed0e73; }
 .rail::before { left: -6px; }
 .rail::after { right: -6px; }
-.refresh .cmd code { white-space: normal; overflow-wrap: anywhere; }
-.refresh p { margin-top: 16px; color: var(--muted); }
 .app-count { color: #6b7091; font-size: 13px; min-height: 1.2em; }
 .hits { list-style: none; margin: 0; padding: 0; }
 .hits li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid #eceef6; animation: rise .3s ease-out both; }

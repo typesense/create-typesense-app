@@ -6,9 +6,6 @@ import { forPackageManager, runScript } from '../packageManager.js'
 import { templatesDir } from '../paths.js'
 import { sortFields, SEARCH_CONFIG_FILE, type SearchConfigFile } from './searchConfig.js'
 
-const start = '<!-- typesense:sync:start -->'
-const end = '<!-- typesense:sync:end -->'
-
 function cell(text: string) {
   return text
     .replaceAll('&', '&amp;')
@@ -18,8 +15,8 @@ function cell(text: string) {
     .replace(/[\r\n]/g, ' ')
 }
 
-export function managedSection(config: SearchConfigFile) {
-  const lines = [start, '## Typesense collections']
+function collectionGuide(config: SearchConfigFile) {
+  const lines = ['## Typesense collections']
   for (const { name, schema, search } of config.collections) {
     lines.push('', `### ${cell(name)}`, '', '| Field | Type | Usage |', '| --- | --- | --- |')
     const sorted = new Set(search.sort?.flatMap(({ by }) => (by ? [...sortFields(by)] : [])))
@@ -39,16 +36,7 @@ export function managedSection(config: SearchConfigFile) {
       lines.push(`| ${cell(key)} | ${type} | ${usage.join(', ')} |`)
     }
   }
-  return [...lines, end].join('\n')
-}
-
-export function replaceSection(text: string, block: string) {
-  const i = text.indexOf(start),
-    j = text.indexOf(end)
-  if (i < 0 && j < 0) return `${[text, block].filter(Boolean).join('\n\n')}\n`
-  if (i < 0 || j < i || i !== text.lastIndexOf(start) || j !== text.lastIndexOf(end))
-    throw new Error('Repair the Typesense sync markers before syncing.')
-  return text.slice(0, i) + block + text.slice(j + end.length)
+  return lines.join('\n')
 }
 
 async function optionalFile(file: string) {
@@ -61,26 +49,23 @@ async function optionalFile(file: string) {
 }
 
 export async function agentFiles(dir: string, config: SearchConfigFile, guide = '') {
-  const block = managedSection(config)
-  const agents = path.join(dir, 'AGENTS.md'),
-    claude = path.join(dir, 'CLAUDE.md')
+  const agents = path.join(dir, 'AGENTS.md')
+  const claude = path.join(dir, 'CLAUDE.md')
   const previous = await optionalFile(agents)
-  const text =
-    guide && !previous.includes(start) ? [previous, guide].filter(Boolean).join('\n\n') : previous
+  const section = [guide, collectionGuide(config)].filter(Boolean).join('\n\n')
+  const files = new Map<string, string>()
+  if (!previous.includes(section)) {
+    files.set(agents, `${[previous, section].filter(Boolean).join('\n\n')}\n`)
+  }
+  // Some scaffolders symlink CLAUDE.md to AGENTS.md.
   const paths = await Promise.all([agents, claude].map((file) => realpath(file).catch(() => file)))
-  if (paths[0] === paths[1]) return new Map([[agents, replaceSection(text, block)]])
-  const reference = await optionalFile(claude)
-  return new Map([
-    [agents, replaceSection(text, block)],
-    [
-      claude,
-      reference.includes(start) || reference.includes(end)
-        ? replaceSection(reference, block)
-        : reference.includes('@AGENTS.md')
-          ? reference
-          : `${[reference, '@AGENTS.md'].filter(Boolean).join('\n')}\n`,
-    ],
-  ])
+  if (paths[0] !== paths[1]) {
+    const reference = await optionalFile(claude)
+    if (!reference.includes('@AGENTS.md')) {
+      files.set(claude, `${[reference, '@AGENTS.md'].filter(Boolean).join('\n')}\n`)
+    }
+  }
+  return files
 }
 
 export async function generateGuide({
@@ -110,7 +95,6 @@ export async function generateGuide({
     '### Commands',
     `- Develop with ${forPackageManager(template.devCommand, pm)}`,
     `- Build with ${runScript(pm, 'build')}`,
-    '- Refresh schema and search settings with npx create-typesense-app sync. Preview with --dry-run.',
     '',
     `### Environment (${template.env.file})`,
     ...PUBLIC_ENV_VARS.map((v) => `- ${template.env.publicPrefix}${v}`),

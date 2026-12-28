@@ -105,7 +105,6 @@ try {
       // Verify the documented legacy format against the actual schema.
       search.ranges = search.ranges.map((r) => r.field)
       writeFileSync(file, JSON.stringify(config, null, 2))
-      await run('node', [cli[0], 'sync', '--dry-run'], appDir)
     }
   }
 

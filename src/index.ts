@@ -2,7 +2,6 @@
 import path from 'node:path'
 import { createTypesenseClient } from './util/typesense.js'
 import { generateGuide } from './steps/agents.js'
-import { syncProject } from './steps/sync.js'
 import { inferSearchConfig } from './steps/searchConfig.js'
 import {
   importRun,
@@ -82,7 +81,7 @@ async function main(): Promise<number> {
   }
 
   // Checked before the banner so a non-interactive run fails on one clean line.
-  if (!cli.sync && !cli.yes && !isInteractive()) {
+  if (!cli.yes && !isInteractive()) {
     process.stderr.write(
       `${pc.red('✖')} No interactive terminal detected. Re-run with --yes to accept the defaults.\n`,
     )
@@ -104,10 +103,6 @@ async function main(): Promise<number> {
     return 1
   }
 
-  if (cli.sync) {
-    await syncProject(process.cwd(), adminKey, cli.dryRun, console.log, !cli.apiKeyStdin)
-    return 0
-  }
   const suppliedData = cli.data
     ? await prepareDataset(path.resolve(cli.data), cli.collection, !!cli.upsert)
     : undefined

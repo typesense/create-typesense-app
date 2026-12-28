@@ -14,8 +14,6 @@ the minor version.
   collection, confirm an upsert or pass `--upsert` to replace matching IDs.
 - Resume interrupted imports with the same file. Docker projects keep a local
   copy of accepted documents for `npm run seed`.
-- Refresh search settings and agent documentation with `sync`. Preview the
-  changes with `sync --dry-run`.
 - Generated projects include `AGENTS.md` and a `CLAUDE.md` reference.
 - Astro and Nuxt templates, for ten in total.
 - All ten templates include sorting, pagination and two-handle numeric

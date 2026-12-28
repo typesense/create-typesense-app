@@ -28,7 +28,6 @@ ${pc.bold('create-typesense-app')} — scaffold a working Typesense search UI in
 
 ${pc.bold('Usage')}
   npx create-typesense-app@latest [directory] [options]
-  npx create-typesense-app sync [--dry-run] [--api-key-stdin]
 
 ${pc.bold('Options')}
   -t, --template <id>           ${TEMPLATE_IDS.join(' | ')}
@@ -74,8 +73,6 @@ export function validateServerUrl(value: string): string | undefined {
 }
 
 export interface CliArgs {
-  sync?: boolean
-  dryRun?: boolean
   books?: boolean
   data?: string
   collection?: string
@@ -113,7 +110,6 @@ export function parseCliArgs(argv: string[]): CliArgs {
       data: { type: 'string' },
       collection: { type: 'string' },
       upsert: { type: 'boolean' },
-      'dry-run': { type: 'boolean' },
       port: { type: 'string' },
       'server-url': { type: 'string' },
       collections: { type: 'string' },
@@ -147,21 +143,6 @@ export function parseCliArgs(argv: string[]): CliArgs {
     throw new Error(`Unknown dataset "${values.dataset}". Use --data <file> or --dataset books.`)
   }
 
-  const sync = positionals[0] === 'sync'
-  if (
-    sync &&
-    [
-      values.data,
-      values.dataset,
-      values.template,
-      values['server-url'],
-      values.collections,
-      values.port,
-      values['package-manager'],
-    ].some((v) => v !== undefined)
-  )
-    throw new Error('sync only accepts --dry-run and --api-key-stdin.')
-  if (!sync && values['dry-run']) throw new Error('--dry-run requires sync.')
   if (
     !values.data &&
     (values.collection !== undefined || values.upsert || values.data !== undefined)
@@ -196,7 +177,6 @@ export function parseCliArgs(argv: string[]): CliArgs {
   }
 
   return {
-    ...(sync ? { sync, dryRun: values['dry-run'] } : {}),
     ...(values.dataset === 'books' ? { books: true } : {}),
     ...(values.data
       ? { data: values.data, collection: values.collection, upsert: values.upsert }
