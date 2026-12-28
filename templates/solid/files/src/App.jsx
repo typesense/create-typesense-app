@@ -1,4 +1,5 @@
 import { authorOrder, facetOrder } from './facetOrder.js'
+import { mountTheme } from './theme.js'
 import { renderSlider } from './slider.js'
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import instantsearch from 'instantsearch.js'
@@ -114,6 +115,8 @@ function Hit(props) {
 }
 
 function Shell(props) {
+  let nav
+  onMount(() => onCleanup(mountTheme(nav)))
   // One index.html serves every page, so each page sets its own window title.
   document.title = `${props.heading} | Typesense`
   return (
@@ -122,7 +125,7 @@ function Shell(props) {
         <a href="https://typesense.org" aria-label="Typesense">
           <img class="logo" src="/typesense-logo.svg" alt="Typesense" />
         </a>
-        <nav class="nav">
+        <nav ref={nav} class="nav">
           <a href="https://typesense.org/docs/">docs</a>
           <a href="https://github.com/typesense/typesense">github</a>
           <a href="https://cloud.typesense.org">cloud</a>

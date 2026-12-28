@@ -1,5 +1,6 @@
 import { authorOrder, facetOrder } from './facetOrder.js'
 import { component$, useSignal, useVisibleTask$ } from '@builder.io/qwik'
+import { mountTheme } from './theme.js'
 import { numericRange } from './range.js'
 import instantsearch from 'instantsearch.js'
 import {
@@ -97,6 +98,7 @@ export const App = component$(() => {
   useVisibleTask$(({ cleanup }) => {
     const root = rootEl.value
     const find = (selector) => root.querySelector(selector)
+    cleanup(mountTheme(find('nav')))
     // The root index carries the query; on the federated page every section is an index().
     const rootIndex = only?.name ?? collections[0].name
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { authorOrder, facetOrder } from './facetOrder'
+  import { mountTheme } from './theme'
   import { onMount } from 'svelte'
   import {numericRange} from './range'
   import instantsearch from 'instantsearch.js'
@@ -84,6 +85,10 @@
   }
 
   // InstantSearch owns the DOM inside the empty containers below, and runs only in the browser.
+  function theme(nav: HTMLElement) {
+    return { destroy: mountTheme(nav) }
+  }
+
   onMount(() => {
     // The root index carries the query; on the federated page every section is an index under it.
     const root = collection?.name ?? collections[0]?.name ?? ''
@@ -196,7 +201,7 @@
     <a href="https://typesense.org" aria-label="Typesense">
       <img class="logo" src="/typesense-logo.svg" alt="Typesense" />
     </a>
-    <nav class="nav">
+    <nav class="nav" use:theme>
       <a href="https://typesense.org/docs/">docs</a>
       <a href="https://github.com/typesense/typesense">github</a>
       <a href="https://cloud.typesense.org">cloud</a>

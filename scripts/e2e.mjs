@@ -144,6 +144,38 @@ try {
 
     await text((first) => document.body.innerText.includes(first), expected.firstLoad)
     console.log('  opens with results')
+    // Check the visible palette, including an override across a reload.
+    const picker = page.getByRole('radiogroup', { name: 'Theme' })
+    const mode = (name) => picker.getByRole('radio', { name })
+    const checkTheme = async (choice, dark) => {
+      await text(
+        ([name, color]) => {
+          const selected = document.querySelector('nav input[type=radio]:checked')
+          const header = document.querySelector('header')
+          return (
+            selected?.getAttribute('aria-label') === name &&
+            header &&
+            getComputedStyle(header).getPropertyValue('--ts-page').trim() === color
+          )
+        },
+        [choice, dark ? '#16171d' : '#fefefe'],
+      )
+    }
+    await checkTheme('System', false)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await checkTheme('System', true)
+    await mode('Light').check()
+    await checkTheme('Light', false)
+    await page.reload()
+    await checkTheme('Light', false)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await mode('Light').press('ArrowRight')
+    await checkTheme('Dark', true)
+    await mode('System').check()
+    await checkTheme('System', false)
+    await text((first) => document.body.innerText.includes(first), expected.firstLoad)
+    console.log('  system theme, remembered override and keyboard selection work')
+
     if (!existing && !importing) {
       const year = page.getByRole('slider', { name: /Minimum publication year/i })
       await text(

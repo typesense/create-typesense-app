@@ -85,7 +85,7 @@ export async function generateSeeds({ write }) {
   for (const id of ids) {
     const typed = !['astro', 'vanilla', 'qwik', 'solid'].includes(id)
     const folder = { nextjs: 'lib', nuxt: 'app', sveltekit: 'src/lib' }[id] ?? 'src'
-    const helpers = ['floatStats', 'facetOrder', 'slider']
+    const helpers = ['floatStats', 'facetOrder', 'slider', 'theme']
     if (['astro', 'vanilla', 'qwik', 'sveltekit', 'angular'].includes(id)) helpers.push('range')
     for (const helper of helpers) {
       const source = readFileSync(path.join(root, 'scripts', `${helper}.ts`), 'utf8')

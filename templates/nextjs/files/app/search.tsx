@@ -22,6 +22,7 @@ import {
 } from 'react-instantsearch'
 import type { Hit } from 'instantsearch.js'
 import { collections, searchClient, type Collection, type SearchConfig } from '../lib/typesense'
+import { mountTheme } from '../lib/theme'
 import { renderSlider } from '../lib/slider'
 import styles from './search.module.css'
 
@@ -167,6 +168,10 @@ function Shell({
   initialQuery?: string
   children: ReactNode
 }) {
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (nav.current) return mountTheme(nav.current)
+  }, [])
   return (
     <div className={`${body.variable} ${heading.variable} ${styles.page}`}>
       <header className={styles.topbar}>
@@ -174,7 +179,7 @@ function Shell({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className={styles.logo} src="/typesense-logo.svg" alt="Typesense" />
         </a>
-        <nav className={styles.nav}>
+        <nav ref={nav} className={styles.nav}>
           <a href="https://typesense.org/docs/">docs</a>
           <a href="https://github.com/typesense/typesense">github</a>
           <a href="https://cloud.typesense.org">cloud</a>

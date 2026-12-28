@@ -21,7 +21,8 @@ the minor version.
   between years when the full list fits in the facet response. Five-point rating fields get a four-stars-and-up
   filter. Configure these controls with `sort`, `ranges` and `perPage` in
   `typesense.config.json`. Older configs still work.
-- Dark mode in every template, following the system setting.
+- Light, Dark and System controls in every template. The browser remembers
+  your choice and defaults to System.
 - pnpm, Yarn 4 and Bun. The CLI installs the dependencies with the package
   manager that started it (`pnpm create typesense-app`), or with the one in
   `--package-manager`. The next steps use its commands. Yarn 1 is refused.

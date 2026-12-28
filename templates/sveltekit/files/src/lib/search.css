@@ -16,6 +16,7 @@ body {
 }
 
 .page {
+  color-scheme: light;
   --ts-page: #fefefe;
   --ts-panel: #f7f7fa;
   --ts-border: #e6e6ee;
@@ -40,26 +41,18 @@ body {
   line-height: 1.6;
 }
 
-/* Follows the system setting. Same tokens, so every rule below works in both. */
-@media (prefers-color-scheme: dark) {
-  .page {
-    --ts-page: #16171d;
-    --ts-panel: #1f2029;
-    --ts-border: #2d2e3a;
-    --ts-border-strong: #4a4b5c;
-    --ts-text: #e6e6ee;
-    --ts-muted: #a0a1b4;
-    --ts-indigo: #9aa1ff;
-    --ts-pink: #ff4f9b;
-    --ts-pink-tint: rgb(237 14 115 / 0.22);
-    --ts-checkbox-border: #6f7082;
-    color-scheme: dark;
-  }
-
-  /* The official logo is black; white keeps it readable. */
-  .logo {
-    filter: invert(1);
-  }
+[data-ts-theme="dark"] .page {
+  --ts-page: #16171d;
+  --ts-panel: #1f2029;
+  --ts-border: #2d2e3a;
+  --ts-border-strong: #4a4b5c;
+  --ts-text: #e6e6ee;
+  --ts-muted: #a0a1b4;
+  --ts-indigo: #9aa1ff;
+  --ts-pink: #ff4f9b;
+  --ts-pink-tint: rgb(237 14 115 / 0.22);
+  --ts-checkbox-border: #6f7082;
+  color-scheme: dark;
 }
 
 .topbar {
@@ -78,8 +71,13 @@ body {
   width: auto;
 }
 
+[data-ts-theme="dark"] .logo {
+  filter: invert(1);
+}
+
 .nav {
   display: flex;
+  align-items: center;
   gap: 1.25rem;
   font-size: 1rem;
 }
@@ -91,6 +89,80 @@ body {
 
 .nav a:hover {
   color: var(--ts-pink);
+}
+
+.nav [data-theme-picker] {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--ts-border);
+  border-radius: 2rem;
+  background: var(--ts-panel);
+}
+
+.nav label {
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+.nav input[type="radio"] {
+  appearance: none;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  cursor: pointer;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.nav svg {
+  position: absolute;
+  width: 1.125rem;
+  height: 1.125rem;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--ts-muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.nav input:hover + svg {
+  stroke: var(--ts-text);
+}
+
+.nav input:checked {
+  background: var(--ts-page);
+  box-shadow:
+    0 1px 4px #0002,
+    0 0 0 1px var(--ts-border);
+}
+
+.nav input:checked + svg {
+  stroke: var(--ts-indigo);
+}
+
+.nav input:focus-visible {
+  outline: 2px solid var(--ts-indigo);
+  outline-offset: 1px;
+}
+
+@media (max-width: 35rem) {
+  .topbar {
+    padding: 0.875rem 1rem;
+    row-gap: 0.75rem;
+  }
+
+  .nav {
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .nav [data-theme-picker] {
+    margin-left: auto;
+  }
 }
 
 .content {

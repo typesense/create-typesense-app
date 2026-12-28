@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Middleware } from 'instantsearch.js'
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { mountTheme } from '../theme'
 import { AisInstantSearch, AisSearchBox } from 'vue-instantsearch/vue3/es'
 import { collections, createSearchClient } from '../typesense'
 import CollectionPage from './CollectionPage.vue'
@@ -22,6 +23,13 @@ const indexName = page?.name ?? collections[0]?.name ?? ''
 const initialQuery = params.get('q') ?? ''
 const heading = page === undefined ? 'Search' : `Search ${page.name}`
 document.title = `${heading} | Typesense`
+
+const nav = ref<HTMLElement>()
+let disposeTheme: (() => void) | undefined
+onMounted(() => {
+  if (nav.value) disposeTheme = mountTheme(nav.value)
+})
+onUnmounted(() => disposeTheme?.())
 
 const query = ref(initialQuery)
 const error = ref<Error>()
@@ -49,7 +57,7 @@ const middlewares: Middleware[] = [
       <a href="https://typesense.org">
         <img class="logo" src="/typesense-logo.svg" alt="Typesense" />
       </a>
-      <nav class="nav">
+      <nav ref="nav" class="nav">
         <a href="https://typesense.org/docs/">docs</a>
         <a href="https://github.com/typesense/typesense">github</a>
         <a href="https://cloud.typesense.org">cloud</a>

@@ -37,11 +37,11 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Each cover is cut from the screenshot: 60 x 88 px at x 472, y 361 + 121n.
+  // Each cover is cut from the screenshot: 60 x 88 px at x 472, y 367 + 121n.
   function cover(el, i) {
     const s = 40 / 60;
     el.style.backgroundSize = `${1440 * s}px auto`;
-    el.style.backgroundPosition = `${-472 * s}px ${-(361 + 121 * i) * s}px`;
+    el.style.backgroundPosition = `${-472 * s}px ${-(367 + 121 * i) * s}px`;
   }
   document.querySelectorAll('.cover[data-i]').forEach((el) => cover(el, Number(el.dataset.i)));
 

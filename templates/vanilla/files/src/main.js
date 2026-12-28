@@ -1,5 +1,6 @@
 import { authorOrder, facetOrder } from './facetOrder.js'
 import './style.css'
+import { mountTheme } from './theme.js'
 import { numericRange } from './range.js'
 import instantsearch from 'instantsearch.js'
 import {
@@ -105,6 +106,7 @@ for (const [text, href] of [
   link.href = href
   nav.append(link)
 }
+mountTheme(nav)
 topbar.append(home, nav)
 
 const page = element('main', 'content')

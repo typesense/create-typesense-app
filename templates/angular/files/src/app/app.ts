@@ -4,6 +4,7 @@ import {
   afterNextRender,
   Component,
   type ElementRef,
+  viewChild,
   viewChildren,
   type OnDestroy,
   signal,
@@ -19,6 +20,7 @@ import {
   connectStats,
 } from 'instantsearch.js/es/connectors'
 import { configure, index } from 'instantsearch.js/es/widgets'
+import { mountTheme } from '../theme'
 import { numericRange } from '../range'
 import { type Collection, collections, type SearchConfig, searchClient } from '../typesense'
 
@@ -93,6 +95,8 @@ export class App implements OnDestroy {
   // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
   // project's config has none of them.
   protected readonly rangeFields = this.page.collection?.search.ranges ?? []
+  private readonly nav = viewChild.required<ElementRef<HTMLElement>>('nav')
+  private disposeTheme?: () => void
   private readonly rangeContainers = viewChildren<ElementRef<HTMLElement>>('rangeContainer')
   protected readonly sort = signal<Sort | undefined>(undefined)
   protected readonly pagination = signal<Pages | undefined>(undefined)
@@ -181,6 +185,7 @@ export class App implements OnDestroy {
     }
 
     afterNextRender(() => {
+      this.disposeTheme = mountTheme(this.nav().nativeElement)
       const containers = this.rangeContainers()
       this.search.addWidgets(
         this.rangeFields.map((option, i) => {
@@ -194,6 +199,7 @@ export class App implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.disposeTheme?.()
     this.search.dispose()
   }
 

@@ -322,7 +322,9 @@ Drag either end of a range to filter results, or focus a handle and use the
 arrow keys. For an exact limit, click the number above the slider, type a
 value and press Enter. Clear the number to remove that limit.
 
-The page follows the system's light or dark mode.
+Use the sun, moon or monitor in the header to choose **Light**, **Dark** or
+**System**. The page follows your system by default and remembers your choice
+in this browser.
 
 For the local demo, the `schema` entry in the same file defines the collection.
 To rebuild the collection after you change it, run `npm run seed`.

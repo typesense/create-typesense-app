@@ -186,9 +186,10 @@ dashboard. The reference is the Next.js overlay, `app/search.module.css`.
   when checked, with a white check mark. Apply `facetOrder` with `transformItems`
   to keep checked values visible without moving them ahead of higher counts.
 - Each hit shows its `display` fields as a `<dl>` of muted labels and values.
-- Dark mode follows `prefers-color-scheme`. It redefines the tokens above, so no
-  other rule changes, and inverts the black logo to white. The dark values are
-  in each template's stylesheet.
+- Mount the shared theme picker in the header navigation. System follows
+  `prefers-color-scheme`. Light and Dark override it. The helper stores the
+  preference locally and sets `data-ts-theme` on the document root. The dark
+  palette also inverts the logo to white.
 - A template that renders its own widgets, such as `solid` and `angular`, uses
   InstantSearch's class names (`ais-SortBy-select`, `ais-RangeInput-*`,
   `ais-Pagination-*`), so it shares the styles of the others.
