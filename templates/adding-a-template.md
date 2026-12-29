@@ -1,12 +1,14 @@
 # Add a template
 
-A template adds one framework to the CLI. You need Node.js 22 or later and
-Docker. The rules that a template meets are in the
+A template adds one framework to the CLI. You need Docker and a
+[supported version of Node.js](../README.md). The rules that a template meets are in the
 [template contract](README.md).
 
 1. Run the framework's generator once in a scratch directory, without the CLI.
    Install its dependencies and start it. Note the files that the starter makes,
-   and any version conflict that `npm install` reports.
+   and any version conflict that `npm install` reports. Check that both the
+   generator and the generated app support the Node.js versions in
+   [`engines.node`](../package.json).
 2. Create `templates/<id>/` with a `template.config.js` and a `files/`
    directory. Use a lowercase kebab-case id.
 3. Write the manifest. Take the `scaffold` command from step 1, add the flag

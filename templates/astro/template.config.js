@@ -7,7 +7,7 @@ export default {
   name: 'Astro + instantsearch.js',
 
   // create-astro downloads the starter from the Astro repository at `--ref`,
-  // not from its own package, so the tag pins the starter and its Astro version.
+  // which pins the starter. Its ^7.4.14 dependency can install newer Astro 7 releases.
   scaffold:
     'npm create astro@5.3.3 {{dir}} -- --template minimal --ref astro@7.4.14 --no-install --no-git --skip-houston --yes',
 

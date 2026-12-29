@@ -19,9 +19,12 @@ Want to try it without a file? With Docker running, use
 
 ![The Next.js books demo finds 17 results for hary potr, with author filters, a two-handle publication year slider, a four-star filter and a sort menu](https://raw.githubusercontent.com/typesense/create-typesense-app/master/docs/output.png)
 
-You need Node.js 22 or later. Docker is optional. Without Docker, you point the
-CLI at a Typesense server that you already run, self-hosted or on Typesense
-Cloud.
+Use Node.js **22.23.4 or newer on 22.x**, **24.15.0 or newer on 24.x**, or
+**26 or later**. Run `node -v` to check. The CLI checks this requirement
+before setup so you can choose any of the ten templates.
+
+Docker is optional. Without Docker, point the CLI at a Typesense server
+that you already run, self-hosted or on Typesense Cloud.
 
 The CLI supports Next.js, Nuxt, Astro, React, Vue, SvelteKit, Angular, SolidJS,
 Qwik, and plain JavaScript. To see every flag, run `npx create-typesense-app@latest --help`.

@@ -1,13 +1,21 @@
 import { parseArgs } from 'node:util'
 import { isCI } from '@clack/prompts'
 import pc from 'picocolors'
+import satisfies from 'semver/functions/satisfies.js'
 import { DEFAULT_PORT } from './constants.js'
+import { nodeRange } from './paths.js'
 import {
   PACKAGE_MANAGERS,
   isPackageManagerName,
   type PackageManagerName,
 } from './packageManager.js'
 import { TEMPLATE_IDS } from './templates.js'
+
+// npm can warn about engines and still run the CLI. Check before setup starts.
+export function nodeVersionProblem(version: string): string | undefined {
+  if (satisfies(version, nodeRange)) return undefined
+  return `Node.js ${version} is unsupported. This CLI requires ${nodeRange}. Upgrade to the latest Node.js LTS release and try again.`
+}
 
 /**
  * Whether we can actually prompt.
@@ -25,6 +33,7 @@ export function isInteractive(
 
 export const USAGE = `
 ${pc.bold('create-typesense-app')} — scaffold a working Typesense search UI in one command.
+Requires Node.js ${nodeRange}.
 
 ${pc.bold('Usage')}
   npx create-typesense-app@latest [directory] [options]

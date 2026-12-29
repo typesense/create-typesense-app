@@ -13,11 +13,11 @@ import {
 } from './steps/importData.js'
 import { intro, log, note, outro, spinner } from '@clack/prompts'
 import pc from 'picocolors'
-import { USAGE, isInteractive, parseCliArgs, type CliArgs } from './cli.js'
+import { USAGE, isInteractive, nodeVersionProblem, parseCliArgs, type CliArgs } from './cli.js'
 import { checkPackageManager, fromUserAgent, type PackageManager } from './packageManager.js'
 import { ADMIN_KEY_VAR } from './constants.js'
 import type { ProjectConfig } from './config.js'
-import { readPackageVersion, templatesDir } from './paths.js'
+import { packageVersion, templatesDir } from './paths.js'
 import { confirmImport, resolveProject, reviewSearchConfig } from './prompts.js'
 import { readFileSync } from 'node:fs'
 import { rmdir } from 'node:fs/promises'
@@ -65,8 +65,14 @@ async function main(): Promise<number> {
     return 0
   }
   if (cli.version) {
-    process.stdout.write(`${await readPackageVersion()}\n`)
+    process.stdout.write(`${packageVersion}\n`)
     return 0
+  }
+
+  const nodeProblem = nodeVersionProblem(process.versions.node)
+  if (nodeProblem) {
+    process.stderr.write(`${pc.red('✖')} ${nodeProblem}\n`)
+    return 1
   }
 
   // Reading stdin in a terminal would wait for typed input and show the key on

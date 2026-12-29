@@ -29,6 +29,8 @@ the minor version.
 - `context7.json`, so that Context7 indexes this repository for coding agents.
 
 ### Changed
+- The CLI checks for Node.js 22.x (22.23.4+), 24.x (24.15.0+), or 26+ before
+  setup so every template can run on the selected version.
 - Local Docker generates a temporary admin key on each startup. The CLI and
   seed scripts read it from the running service. Project files contain no admin key.
 - CI pins its GitHub Actions to commit SHAs, audits the runtime dependencies,
