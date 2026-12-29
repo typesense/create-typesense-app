@@ -14,7 +14,7 @@ const MAX_REPORTED_ERRORS = 5
  * status: a 200 response can still mean every document failed. Reading only the
  * status code would report a successful index over an empty collection.
  */
-export function parseImportResponse(body: string): ImportOutcome {
+export function parseImportResponse(body: string, accepted?: number[]): ImportOutcome {
   let imported = 0
   let failed = 0
   const errors: string[] = []
@@ -35,6 +35,7 @@ export function parseImportResponse(body: string): ImportOutcome {
     }
 
     if (parsed.success === true) {
+      accepted?.push(imported + failed)
       imported += 1
     } else {
       failed += 1

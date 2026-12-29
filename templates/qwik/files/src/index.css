@@ -7,8 +7,8 @@
  * width in app.css only works if nothing above it fights for the same job.
  */
 :root {
-  /* The Typesense palette in app.css is light only. */
-  color-scheme: light;
+  /* app.css has a light and a dark palette, picked by the system setting. */
+  color-scheme: light dark;
 }
 
 * {

@@ -195,7 +195,7 @@ export async function inspectExistingServer(
   )
 }
 
-async function inspectCollection(
+export async function inspectCollection(
   client: TypesenseClient,
   url: string,
   name: string,
@@ -210,12 +210,29 @@ async function inspectCollection(
   const { hits } = await client.search(name, { q: '*', per_page: '10' })
   const samples = hits.map((hit) => hit.document)
   const fields = mergeFields(schema.fields, fieldsFromDocuments(samples))
+  const search = inferSearchConfig({ ...schema, name, fields }, samples)
+  if (search.ranges.length && schema.num_documents) {
+    const stats = await client.search(name, {
+      q: '*',
+      per_page: '0',
+      facet_by: search.ranges.map((r) => r.field).join(','),
+      max_facet_values: '1',
+    })
+    search.ranges = search.ranges.filter((option) => {
+      const { field } = option
+      const bounds = stats.facet_counts?.find((f) => f.field_name === field)?.stats
+      if (bounds?.min === undefined || bounds.max === undefined || bounds.min >= bounds.max)
+        return false
+      if (option.stars && (bounds.min < 0 || bounds.max > 5)) delete option.stars
+      return true
+    })
+  }
   return {
     name,
     documents: schema.num_documents,
     schema,
     fields,
-    search: inferSearchConfig({ name, fields }, samples),
+    search,
   }
 }
 
@@ -287,9 +304,18 @@ async function previousKeyOf(
 export async function setUpExistingServer(
   config: ProjectConfig & { server: ExistingServer },
   inspected: InspectedCollection[],
-  { onStep = () => {} }: { onStep?: (message: string) => void } = {},
+  options: { onStep?: (message: string) => void } = {},
 ): Promise<ExistingServerResult[]> {
-  const { server, template, targetDir, projectName } = config
+  return configureCollections(config, config.server, inspected, options)
+}
+
+export async function configureCollections(
+  config: ProjectConfig,
+  server: Pick<ExistingServer, 'url' | 'adminKey'>,
+  inspected: InspectedCollection[],
+  { onStep = () => {}, dataset }: { onStep?: (message: string) => void; dataset?: string } = {},
+): Promise<ExistingServerResult[]> {
+  const { template, targetDir, projectName } = config
   const admin = createTypesenseClient(server.url, server.adminKey)
   const envFile = path.join(targetDir, template.env.file)
 
@@ -303,6 +329,7 @@ export async function setUpExistingServer(
   )
 
   await ensureSearchConfigFile(targetDir, {
+    dataset,
     collections: inspected.map(({ name, schema, search }) => ({
       name,
       schema: { name, fields: schema.fields, default_sorting_field: schema.default_sorting_field },

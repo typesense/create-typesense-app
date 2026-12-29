@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { templatesDir } from '../src/paths.js'
+import { packageRoot, templatesDir } from '../src/paths.js'
 import {
   DEFAULT_TEMPLATE_ID,
   loadTemplates,
@@ -10,7 +11,7 @@ import {
   validateManifest,
 } from '../src/templates.js'
 
-/** The template contract, and the eight templates that ship with the CLI. */
+/** The template contract, and the ten templates that ship with the CLI. */
 
 const valid = {
   id: 'my-framework',
@@ -64,12 +65,24 @@ describe('the template manifest', () => {
 })
 
 describe('the bundled templates', async () => {
+  it('have seed scripts generated from scripts/seed/seed.ts, not edited by hand', () => {
+    // Exits 1 and names the stale files when one differs from what it generates.
+    expect(() =>
+      execFileSync(process.execPath, ['scripts/generate-seeds.mjs', '--check'], {
+        cwd: packageRoot,
+        stdio: 'pipe',
+      }),
+    ).not.toThrow()
+  })
+
   const templates = await loadTemplates()
 
-  it('are the eight framework templates, with the default first', () => {
+  it('are the ten framework templates, with the default first', () => {
     expect(templates.map((template) => template.id)).toEqual([
       DEFAULT_TEMPLATE_ID,
       'angular',
+      'astro',
+      'nuxt',
       'qwik',
       'react',
       'solid',

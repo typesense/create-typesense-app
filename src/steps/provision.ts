@@ -1,15 +1,13 @@
 import path from 'node:path'
-import { ADMIN_KEY_VAR } from '../constants.js'
+import { execa } from 'execa'
 import type { LocalProjectConfig, ServerConfig } from '../config.js'
 import { writeComposeFile } from './compose.js'
-import { readEnvFile, writeEnvFile } from './env.js'
 import {
   composeUp,
   describeStartFailure,
   waitForHealth,
   type WaitForHealthOptions,
 } from './server.js'
-import { generateAdminKey } from '../util/apiKey.js'
 import { composePull, missingImages } from '../util/docker.js'
 import { createPullTracker } from '../util/pullProgress.js'
 import { createTypesenseClient, TypesenseError } from '../util/typesense.js'
@@ -26,8 +24,6 @@ export interface ProvisionedServer {
   baseUrl: string
   envFile: string
   composeFile: string
-  /** True when an admin key from a previous run was reused. */
-  reusedAdminKey: boolean
 }
 
 /**
@@ -60,16 +56,17 @@ async function assertAcceptsAdminKey(
   }
 }
 
-/**
- * Brings the local Typesense server up and does not return until it is healthy.
- * An existing server never comes here: the CLI only reads from it and creates
- * one search-only key there.
- *
- * Idempotent by design: an admin key from an earlier run is reused,
- * the compose file is rewritten identically, and `compose up` on an already
- * running project is a no-op. Nothing here knows about a framework — the only
- * template input is the env file's name and prefix.
- */
+export async function localKey(cwd: string, url: string) {
+  const read = async (...args: string[]) =>
+    (await execa('docker', ['compose', ...args], { cwd })).stdout.trim()
+  const address = await read('port', 'typesense', '8108')
+  if (url !== `http://${address}` || !address.startsWith('127.0.0.1:'))
+    throw new Error('The configured address does not match the local Docker server.')
+  const key = await read('exec', '-T', 'typesense', 'cat', '/run/typesense/key')
+  if (!key) throw new Error('Start the local Typesense service before continuing.')
+  return key
+}
+
 export async function provisionServer(
   config: LocalProjectConfig,
   { onStep = () => {}, health }: ProvisionOptions = {},
@@ -78,30 +75,10 @@ export async function provisionServer(
   const envFile = path.join(targetDir, template.env.file)
   const baseUrl = serverBaseUrl(server)
 
-  const existing = await readEnvFile(envFile)
-  const previousAdminKey = existing[ADMIN_KEY_VAR]
-
-  let adminKey: string
-  let reusedAdminKey = false
-  if (previousAdminKey !== undefined && previousAdminKey !== '') {
-    adminKey = previousAdminKey
-    reusedAdminKey = true
-    onStep('Reused the admin API key from the previous run')
-  } else {
-    adminKey = generateAdminKey()
-    onStep('Generated an admin API key')
-  }
-
-  await writeEnvFile(envFile, { [ADMIN_KEY_VAR]: adminKey }, template.env.publicPrefix)
-  onStep(`Wrote ${template.env.file}`)
-
-  // The env file must exist before this: compose declares it with `env_file:`
-  // and refuses to start if it is missing.
   const composeFile = await writeComposeFile(targetDir, {
     projectName: config.projectName,
     targetDir,
     port: server.port,
-    envFile: template.env.file,
   })
   onStep('Wrote docker-compose.yml (CORS enabled)')
 
@@ -131,8 +108,9 @@ export async function provisionServer(
 
   onStep('Waiting for /health')
   await waitForHealth(baseUrl, health)
+  const adminKey = await localKey(targetDir, baseUrl)
   await assertAcceptsAdminKey(baseUrl, adminKey, server.port)
   onStep('Server is healthy')
 
-  return { adminKey, baseUrl, envFile, composeFile, reusedAdminKey }
+  return { adminKey, baseUrl, envFile, composeFile }
 }

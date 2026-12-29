@@ -21,7 +21,19 @@ describe('the inferred search config', () => {
       facets: ['authors'],
       title: 'title',
       image: 'image_url',
-      display: ['authors', 'publication_year', 'average_rating', 'ratings_count'],
+      display: ['authors', 'publication_year', 'average_rating'],
+      // The default sorting field comes first.
+      sort: [
+        { label: 'Relevance', by: null },
+        { label: 'Popularity', by: 'ratings_count:desc' },
+        { label: 'Publication year (high to low)', by: 'publication_year:desc' },
+        { label: 'Average rating (high to low)', by: 'average_rating:desc' },
+      ],
+      ranges: [
+        { field: 'publication_year', type: 'int32', label: 'Publication year' },
+        { field: 'average_rating', type: 'float', label: 'Average rating', stars: true },
+      ],
+      perPage: 20,
     })
   })
 
@@ -43,6 +55,12 @@ describe('the inferred search config', () => {
       title: 'name',
       image: 'poster_thumbnail',
       display: ['year', 'director', 'plot'],
+      sort: [
+        { label: 'Relevance', by: null },
+        { label: 'Year (high to low)', by: 'year:desc' },
+      ],
+      ranges: [{ field: 'year', type: 'int32', label: 'Year' }],
+      perPage: 20,
     })
   })
 
@@ -97,6 +115,7 @@ describe('typesense.config.json', () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'cta-config-'))
     const books = await loadBooksSchema()
     const initial: SearchConfigFile = {
+      version: 2,
       collections: [{ name: 'books', schema: books, search: inferSearchConfig(books) }],
     }
 
@@ -109,4 +128,65 @@ describe('typesense.config.json', () => {
 
     expect(await ensureSearchConfigFile(dir, initial)).toEqual(edited)
   })
+})
+
+it('orders visible facets by count and label independently of selection', async () => {
+  const { facetOrder } = await import('../scripts/facetOrder.js')
+  const items = [
+    { label: 'Agatha Christie', count: 42, isRefined: true },
+    { label: 'Stephen King', count: 80, isRefined: false },
+    { label: 'James Patterson', count: 98, isRefined: false },
+    { label: 'Nora Roberts', count: 80, isRefined: false },
+  ]
+  const labels = (list: typeof items) => facetOrder(list).map((item) => item.label)
+  expect(labels(items)).toEqual([
+    'James Patterson',
+    'Nora Roberts',
+    'Stephen King',
+    'Agatha Christie',
+  ])
+  expect(labels(items.map((item) => ({ ...item, isRefined: false })))).toEqual(labels(items))
+  expect(items[0]?.label).toBe('Agatha Christie')
+})
+
+it('recognizes common five-star names without converting counts or unrelated scores', () => {
+  const stars = [
+    'rating',
+    'ratings',
+    'avg_rating',
+    'averageRating',
+    'Customer Rating',
+    'user-ratings',
+    'review_rating',
+    'starRating',
+    'stars',
+    'rating_avg',
+    'overallRating',
+    'productRating',
+  ]
+  const sliders = [
+    'ratingCount',
+    'total_ratings',
+    'numRatings',
+    'rating_votes',
+    'operating',
+    'price',
+    'score',
+  ]
+  const fields = [...stars, ...sliders, 'ratings_count', 'rating_id'].map((name) => ({
+    name,
+    type: 'float',
+    facet: true,
+  }))
+  const schema = { name: 'reviews', fields: [{ name: 'title', type: 'string' }, ...fields] }
+  const { ranges } = inferSearchConfig(schema)
+  expect(ranges.filter((r) => r.stars).map((r) => r.field)).toEqual(stars)
+  expect(ranges.filter((r) => !r.stars).map((r) => r.field)).toEqual(sliders)
+  const preview = inferSearchConfig(schema, [
+    { rating: 0, stars: 5 },
+    { rating: 5, stars: 10, avg_rating: -1, customerRating: 100 },
+  ])
+  expect(preview.ranges.find((r) => r.field === 'rating')?.stars).toBe(true)
+  expect(preview.ranges.find((r) => r.field === 'stars')?.stars).toBeUndefined()
+  expect(preview.ranges.find((r) => r.field === 'avg_rating')?.stars).toBeUndefined()
 })

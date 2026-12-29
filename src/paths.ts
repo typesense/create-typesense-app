@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -14,8 +14,10 @@ export const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 export const templatesDir = path.join(packageRoot, 'templates')
 export const dataDir = path.join(packageRoot, 'data')
 
-export async function readPackageVersion(): Promise<string> {
-  const raw = await readFile(path.join(packageRoot, 'package.json'), 'utf8')
-  const parsed = JSON.parse(raw) as { version?: string }
-  return parsed.version ?? '0.0.0'
+// A JSON import emits an experimental warning on early Node 22 releases.
+const metadata = createRequire(import.meta.url)('../package.json') as {
+  version: string
+  engines: { node: string }
 }
+export const packageVersion = metadata.version
+export const nodeRange = metadata.engines.node

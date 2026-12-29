@@ -3,7 +3,7 @@
     <a href="https://typesense.org" aria-label="Typesense">
       <img class="logo" src="typesense-logo.svg" alt="Typesense" />
     </a>
-    <nav class="nav">
+    <nav #nav class="nav">
       <a href="https://typesense.org/docs/">docs</a>
       <a href="https://github.com/typesense/typesense">github</a>
       <a href="https://cloud.typesense.org">cloud</a>
@@ -34,8 +34,8 @@
       @if (page.showBack) {
         <a href="./" class="link back">← All collections</a>
       }
-      <div [class.layout]="collection.search.facets.length > 0">
-        @if (collection.search.facets.length > 0) {
+      <div [class.layout]="collection.search.facets.length > 0 || rangeFields.length > 0">
+        @if (collection.search.facets.length > 0 || rangeFields.length > 0) {
           <aside class="sidebar">
             @for (field of collection.search.facets; track field) {
               <section>
@@ -65,16 +65,53 @@
                 </ul>
               </section>
             }
+            @for (option of rangeFields; track option.field) {
+              <section>
+                <h2 class="facet-heading">{{ option.label }}</h2>
+                <div #rangeContainer></div>
+              </section>
+            }
           </aside>
         }
 
         <section>
-          <p class="stats">{{ stats() }}</p>
+          <div class="results-bar">
+            <p class="stats">{{ stats() }}</p>
+            @if (sort(); as sort) {
+              <label class="sortControl">
+                <span>Sort by:</span>
+                <select class="ais-SortBy-select" (change)="sort.refine($any($event.target).value)">
+                  @for (option of sort.options; track option.value) {
+                    <option [value]="option.value" [selected]="option.value === sort.current">
+                      {{ option.label }}
+                    </option>
+                  }
+                </select>
+              </label>
+            }
+          </div>
           <ol class="hit-list">
             @for (hit of hits(); track hit.objectID) {
               <li><ng-container *ngTemplateOutlet="hitTemplate; context: { hit, search: collection.search }" /></li>
             }
           </ol>
+          @if (pagination(); as pages) {
+            @if (pages.nbPages > 1) {
+              <ul class="ais-Pagination-list">
+                <li class="ais-Pagination-item" [class.ais-Pagination-item--disabled]="pages.isFirst">
+                  <button class="ais-Pagination-link" type="button" [disabled]="pages.isFirst" (click)="pages.refine(pages.current - 1)">‹</button>
+                </li>
+                @for (page of pages.pages; track page) {
+                  <li class="ais-Pagination-item" [class.ais-Pagination-item--selected]="page === pages.current">
+                    <button class="ais-Pagination-link" type="button" (click)="pages.refine(page)">{{ page + 1 }}</button>
+                  </li>
+                }
+                <li class="ais-Pagination-item" [class.ais-Pagination-item--disabled]="pages.isLast">
+                  <button class="ais-Pagination-link" type="button" [disabled]="pages.isLast" (click)="pages.refine(pages.current + 1)">›</button>
+                </li>
+              </ul>
+            }
+          }
         </section>
       </div>
     } @else {

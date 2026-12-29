@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { execa } from 'execa'
 import type { ProjectConfig } from '../config.js'
+import type { PackageManagerName } from '../packageManager.js'
 import type { TemplateManifest } from '../templates.js'
 
 export interface ScaffoldOutcome {
@@ -44,7 +45,8 @@ export function tokenizeCommand(command: string): string[] {
 }
 
 /**
- * Turns a manifest's `scaffold` string into an argv array.
+ * Turns a manifest's `scaffold` string into an argv array. `{{pm}}` becomes the
+ * package manager's name, for a generator flag such as `--use-{{pm}}`.
  *
  * Tokenising happens *before* the placeholder is substituted, so a project
  * directory containing spaces stays a single argument instead of being split and
@@ -53,13 +55,14 @@ export function tokenizeCommand(command: string): string[] {
 export function buildScaffoldCommand(
   scaffold: string,
   dir: string,
+  pm: PackageManagerName = 'npm',
 ): { command: string; args: string[] } {
   if (!scaffold.includes('{{dir}}')) {
     throw new Error(`Scaffold command is missing the {{dir}} placeholder: ${scaffold}`)
   }
 
   const tokens = tokenizeCommand(scaffold).map((token) =>
-    token.includes('{{dir}}') ? token.replaceAll('{{dir}}', dir) : token,
+    token.replaceAll('{{dir}}', dir).replaceAll('{{pm}}', pm),
   )
 
   const [command, ...args] = tokens
@@ -81,8 +84,9 @@ export function buildScaffoldCommand(
 export function scaffoldInvocation(
   template: TemplateManifest,
   targetDir: string,
+  pm: PackageManagerName = 'npm',
 ): { command: string; args: string[]; cwd: string } {
-  const { command, args } = buildScaffoldCommand(template.scaffold, path.basename(targetDir))
+  const { command, args } = buildScaffoldCommand(template.scaffold, path.basename(targetDir), pm)
   return { command, args, cwd: path.dirname(targetDir) }
 }
 
@@ -102,7 +106,11 @@ export async function ensureScaffold(
     return { scaffolded: false }
   }
 
-  const { command, args, cwd } = scaffoldInvocation(config.template, config.targetDir)
+  const { command, args, cwd } = scaffoldInvocation(
+    config.template,
+    config.targetDir,
+    config.packageManager.name,
+  )
   onStep(`Scaffolding ${config.template.name}`)
 
   try {

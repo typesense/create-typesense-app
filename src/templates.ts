@@ -52,14 +52,17 @@ export interface TemplateEnv {
 export interface TemplateManifest {
   id: string
   name: string
-  /** Command that creates the base project. Must contain `{{dir}}`. */
+  /**
+   * Command that creates the base project. Must contain `{{dir}}`. `{{pm}}` becomes
+   * the package manager's name, for a generator flag such as `--use-{{pm}}`.
+   */
   scaffold: string
   deps: string[]
-  /** Installed with --save-dev. May be empty. */
+  /** Installed as devDependencies. May be empty. */
   devDeps: string[]
   env: TemplateEnv
   /**
-   * Command wired up as `npm run seed` in the generated project. Framework-specific
+   * Command wired up as the `seed` script in the generated project. Framework-specific
    * because it names the TypeScript runner from devDeps.
    */
   seedCommand: string
@@ -71,6 +74,7 @@ export interface TemplateManifest {
    * replaces the entry point, those become dead files the user has to reason about.
    */
   remove: string[]
+  /** `npm run <script>` or `npm start`. The CLI uses the chosen package manager instead of npm. */
   devCommand: string
   devUrl: string
 }
@@ -257,6 +261,14 @@ export function validateManifest(raw: unknown, source: string): TemplateManifest
     )
   }
 
+  const devCommand = requireString(raw, 'devCommand', source)
+  if (!/^npm (run \S+|start)$/.test(devCommand)) {
+    throw new TemplateManifestError(
+      source,
+      `"devCommand" must be "npm run <script>" or "npm start", so that it works with every package manager, got "${devCommand}"`,
+    )
+  }
+
   const devUrl = requireString(raw, 'devUrl', source)
   try {
     const parsed = new URL(devUrl)
@@ -277,7 +289,7 @@ export function validateManifest(raw: unknown, source: string): TemplateManifest
     seedCommand: requireString(raw, 'seedCommand', source),
     files: requireRelativePath(requireString(raw, 'files', source), 'files', source),
     remove: validateRemove(raw['remove'], source),
-    devCommand: requireString(raw, 'devCommand', source),
+    devCommand,
     devUrl,
   }
 }

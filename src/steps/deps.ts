@@ -1,6 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { execa } from 'execa'
+import {
+  addArgs,
+  type PackageManager,
+  type PackageManagerName,
+  denyBuildScripts,
+  prepareProject,
+} from '../packageManager.js'
 import { packageName, type TemplateManifest } from '../templates.js'
 
 export interface InstallOptions {
@@ -13,7 +20,7 @@ export interface InstallStep {
 }
 
 /**
- * The npm invocations an install needs, in order.
+ * The package manager invocations an install needs, in order.
  *
  * devDeps go first, which is not arbitrary. A starter can pin a version its own
  * framework does not support — create-vite's qwik template pins vite@^8 while
@@ -21,17 +28,21 @@ export interface InstallStep {
  * on the untouched scaffold fails. A template corrects that through devDeps, and
  * the correction only helps if it lands before anything else is resolved.
  */
-export function installPlan(deps: string[], devDeps: string[]): InstallStep[] {
+export function installPlan(
+  deps: string[],
+  devDeps: string[],
+  pm: PackageManagerName = 'npm',
+): InstallStep[] {
   const steps: InstallStep[] = []
   if (devDeps.length > 0) {
     steps.push({
-      args: ['install', '--save-dev', ...devDeps],
+      args: addArgs(pm, devDeps, true),
       description: `Installing ${devDeps.map(packageName).join(', ')}`,
     })
   }
   if (deps.length > 0) {
     steps.push({
-      args: ['install', ...deps],
+      args: addArgs(pm, deps, false),
       description: `Installing ${deps.map(packageName).join(', ')}`,
     })
   }
@@ -49,27 +60,32 @@ export async function installDependencies(
   targetDir: string,
   deps: string[],
   devDeps: string[],
+  pm: PackageManager,
   { onStep = () => {} }: InstallOptions = {},
 ): Promise<void> {
-  async function npm(args: string[], description: string): Promise<void> {
+  await prepareProject(targetDir, pm)
+
+  async function run(args: string[], description: string): Promise<void> {
     onStep(description)
     try {
-      await execa('npm', args, { cwd: targetDir, timeout: 900_000, stdin: 'ignore' })
+      await execa(pm.name, args, { cwd: targetDir, timeout: 900_000, stdin: 'ignore' })
     } catch (error) {
       const stderr =
         typeof error === 'object' && error !== null && 'stderr' in error
           ? String((error as { stderr?: unknown }).stderr ?? '').trim()
           : ''
       throw new Error(
-        `\`npm ${args.join(' ')}\` failed in ${targetDir}${stderr ? `:\n${stderr}` : '.'}`,
+        `\`${pm.name} ${args.join(' ')}\` failed in ${targetDir}${stderr ? `:\n${stderr}` : '.'}`,
         { cause: error },
       )
     }
   }
 
-  for (const step of installPlan(deps, devDeps)) {
-    await npm(step.args, step.description)
+  for (const step of installPlan(deps, devDeps, pm.name)) {
+    await run(step.args, step.description)
   }
+  const denied = await denyBuildScripts(targetDir, pm)
+  if (denied.length > 0) onStep(`Denied the build scripts of ${denied.join(', ')}`)
 }
 
 /** Merges scripts into the project's package.json, leaving the framework's own alone. */

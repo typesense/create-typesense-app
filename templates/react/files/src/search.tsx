@@ -1,17 +1,24 @@
-import type { ReactNode } from 'react'
+import { authorOrder, facetOrder } from './facetOrder'
+import { type ReactNode, useEffect, useRef } from 'react'
 import {
   Configure,
   Highlight,
   Hits,
   Index,
   InstantSearch,
+  Pagination,
+  useNumericMenu,
+  useRange,
   RefinementList,
   SearchBox,
+  SortBy,
   Stats,
   useInstantSearch,
 } from 'react-instantsearch'
 import type { Hit } from 'instantsearch.js'
 import { collections, searchClient, type Collection, type SearchConfig } from './typesense'
+import { mountTheme } from './theme'
+import { renderSlider } from './slider'
 import styles from './search.module.css'
 
 /**
@@ -19,6 +26,47 @@ import styles from './search.module.css'
  * for any collection. Change what they show there, not here.
  */
 type Document = Record<string, unknown>
+
+function StarRating({ field, label }: { field: string; label: string }) {
+  const { items, refine } = useNumericMenu({
+    attribute: field,
+    items: [{ label: 'All' }, { label: '4 stars & Up', start: 4 }],
+  })
+  const [all, rated] = items
+  if (!all || !rated) return null
+  return (
+    <section>
+      <h2 className={styles.facetHeading}>{label}</h2>
+      <button
+        type="button"
+        className={styles.ratingToggle}
+        aria-label="4 stars & Up"
+        aria-pressed={rated.isRefined}
+        onClick={() => refine(rated.isRefined ? all.value : rated.value)}
+      >
+        &amp; Up
+      </button>
+    </section>
+  )
+}
+
+function NumericRange({ field, label, type }: { field: string; label: string; type: string }) {
+  const { range, start, refine, canRefine } = useRange({
+    attribute: field,
+    precision: type === 'float' ? 18 : 0,
+  })
+  const container = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (container.current)
+      renderSlider(container.current, label, type, { range, start, refine, canRefine }, field)
+  }, [field, label, type, range, start, refine, canRefine])
+  return (
+    <section>
+      <h2 className={styles.facetHeading}>{label}</h2>
+      <div ref={container} className={styles.dualRange} />
+    </section>
+  )
+}
 
 function label(field: string): string {
   const words = field.replace(/[_-]+/g, ' ')
@@ -51,7 +99,11 @@ function DocumentHit({ hit, search }: { hit: Hit<Document>; search: SearchConfig
       )}
       <div className={styles.hitBody}>
         <h2 className={styles.title}>
-          <Highlight attribute={search.title} hit={hit} />
+          {search.title.includes('.') && Object.hasOwn(hit, search.title) ? (
+            format(hit[search.title])
+          ) : (
+            <Highlight attribute={search.title} hit={hit} />
+          )}
         </h2>
         <dl className={styles.fields}>
           {details.map(([field, value]) => (
@@ -98,13 +150,17 @@ function Shell({
   initialQuery?: string
   children: ReactNode
 }) {
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (nav.current) return mountTheme(nav.current)
+  }, [])
   return (
     <div className={styles.page}>
       <header className={styles.topbar}>
         <a href="https://typesense.org" aria-label="Typesense">
           <img className={styles.logo} src="/typesense-logo.svg" alt="Typesense" />
         </a>
-        <nav className={styles.nav}>
+        <nav ref={nav} className={styles.nav}>
           <a href="https://typesense.org/docs/">docs</a>
           <a href="https://github.com/typesense/typesense">github</a>
           <a href="https://cloud.typesense.org">cloud</a>
@@ -153,23 +209,27 @@ export function CollectionPage({
   showBack?: boolean
 }) {
   const { name, search } = collection
-  const facets = search.facets.length > 0
+  const ranges = search.ranges ?? []
+  const sort = search.sort ?? []
+  const sidebar = search.facets.length > 0 || ranges.length > 0
 
   return (
     <Shell heading={`Search ${name}`} indexName={name} initialQuery={initialQuery}>
+      <Configure hitsPerPage={search.perPage ?? 20} />
       {showBack && (
         <a href="/" className={`${styles.link} ${styles.back}`}>
           ← All collections
         </a>
       )}
-      <div className={facets ? styles.layout : undefined}>
-        {facets && (
+      <div className={sidebar ? styles.layout : undefined}>
+        {sidebar && (
           <aside className={styles.sidebar}>
             {search.facets.map((field) => (
               <section key={field}>
                 <h2 className={styles.facetHeading}>{label(field)}</h2>
                 <RefinementList
                   attribute={field}
+                  transformItems={field === 'authors' ? authorOrder : facetOrder}
                   limit={8}
                   searchable
                   searchablePlaceholder={`Filter ${label(field).toLowerCase()}`}
@@ -183,14 +243,47 @@ export function CollectionPage({
                 />
               </section>
             ))}
+            {ranges.map((option) =>
+              option.stars ? (
+                <StarRating key={option.field} {...option} />
+              ) : (
+                <NumericRange key={option.field} {...option} />
+              ),
+            )}
           </aside>
         )}
 
         <section>
-          <Stats classNames={{ root: styles.stats }} />
+          <div className={styles.resultsBar}>
+            <Stats classNames={{ root: styles.stats }} />
+            {sort.length > 1 && (
+              // biome-ignore lint/a11y/noLabelWithoutControl: InstantSearch renders the nested select
+              <label className={styles.sortControl}>
+                <span>Sort by:</span>
+                <SortBy
+                  // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+                  items={sort.map(({ label, by }) => ({
+                    label,
+                    value: by === null ? name : `${name}/sort/${by}`,
+                  }))}
+                  classNames={{ select: styles.select }}
+                />
+              </label>
+            )}
+          </div>
           <Hits<Document>
             hitComponent={hitComponents[name]}
             classNames={{ list: styles.hitList }}
+          />
+          <Pagination
+            padding={2}
+            classNames={{
+              noRefinementRoot: styles.hidden,
+              list: styles.pagination,
+              link: styles.pageLink,
+              selectedItem: styles.pageSelected,
+              disabledItem: styles.pageDisabled,
+            }}
           />
         </section>
       </div>

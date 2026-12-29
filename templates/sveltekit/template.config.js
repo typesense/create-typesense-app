@@ -13,7 +13,18 @@ export default {
 
   // There is no official Svelte binding for InstantSearch, so the widgets run in
   // the browser and own their DOM, as in the qwik template.
-  deps: ['typesense@3.3.0', 'typesense-instantsearch-adapter@3.0.4', 'instantsearch.js@4.123.1'],
+  // Two peer dependencies that npm, pnpm and Bun install on their own, and Yarn
+  // does not, so the template lists them. typesense and
+  // typesense-instantsearch-adapter import @babel/runtime. instantsearch.js takes
+  // its search parameter types from algoliasearch. The page never imports
+  // algoliasearch, so it is not in the bundle.
+  deps: [
+    '@babel/runtime@7.29.15',
+    'algoliasearch@5.65.0',
+    'typesense@3.3.0',
+    'typesense-instantsearch-adapter@3.0.4',
+    'instantsearch.js@4.123.1',
+  ],
   // Runs scripts/seed.ts. Node's own TypeScript support is too new to rely on
   // across the Node versions this package supports.
   devDeps: ['tsx@4.23.15'],

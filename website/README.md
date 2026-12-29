@@ -28,10 +28,11 @@ changes it. The Pages source in the repository settings must be "GitHub Actions"
 
 ## Keep it in step with the CLI
 
-The page describes version 0.2.0, the version on npm. At a release, update:
+The page describes version 0.3.0. At a release, update:
 
 - `TEMPLATES` in `main.js`, from each `templates/<id>/template.config.js`.
 - `HITS` and `FACETS` in `main.js`, when the sample data changes.
 - The version in the footer of `index.html`.
-- `assets/output.png`, when the search page changes.
+- `assets/output.png`, when the search page changes. Update the cover positions in `cover()` to match the screenshot.
+- `assets/products.json`, a copy of `test/fixtures/products.json` used in the import demo.
 

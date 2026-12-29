@@ -12,6 +12,8 @@ other template is a change to this directory alone. To add one, follow
 |---|---|---|
 | `nextjs` | Next.js + `react-instantsearch` | `NEXT_PUBLIC_` |
 | `angular` | Angular + `instantsearch.js` connectors, built by the Angular CLI | `NG_APP_` |
+| `astro` | Astro + `instantsearch.js`, no island framework | `PUBLIC_` |
+| `nuxt` | Nuxt + `vue-instantsearch`, rendered in the browser | `NUXT_PUBLIC_` |
 | `qwik` | Qwik + `instantsearch.js`, bundled by Vite | `VITE_` |
 | `react` | React + `react-instantsearch`, bundled by Vite | `VITE_` |
 | `solid` | SolidJS + `instantsearch.js` connectors, bundled by Vite | `VITE_` |
@@ -46,10 +48,10 @@ instead of being ignored. A new field needs an entry in `MANIFEST_KEYS` and in t
 | `devDeps` | string[] | Optional. Installed with `--save-dev`, before `deps`. Each one at an exact version. |
 | `env.file` | string | The env file that the framework reads, for example `.env.local`. Relative, no `..`. |
 | `env.publicPrefix` | string | The prefix that makes a variable visible to the browser. SCREAMING_SNAKE_CASE, ends with `_`. |
-| `seedCommand` | string | The command for `npm run seed`. Names the runner from `devDeps` if it needs one. |
+| `seedCommand` | string | The command for `npm run seed`. Names the runner from `devDeps` if it needs one. Its last word is the seed script's path; `npm run generate` writes that file. |
 | `files` | string | The overlay directory, relative to the template directory. |
 | `remove` | string[] | Optional. Paths in the scaffolded project that the overlay replaces. The CLI deletes them after it copies the overlay. |
-| `devCommand` | string | For example `npm run dev`. |
+| `devCommand` | string | `npm run <script>` or `npm start`. The CLI runs the same script with the chosen package manager, for example `pnpm run dev`. |
 | `devUrl` | string | An `http` or `https` URL. The CLI prints it at the end. |
 
 ### `scaffold`
@@ -60,6 +62,9 @@ change the starter and break the overlay, as create-vite 9.4.0 did to Solid.
 
 - The CLI splits the command into arguments before it puts in `{{dir}}`. A
   directory name with spaces stays one argument.
+- `{{pm}}` becomes the chosen package manager: `npm`, `pnpm`, `yarn` or `bun`.
+  Use it for a generator's own flag, such as `--use-{{pm}}` for
+  create-next-app. The generator itself always runs with npm.
 - `{{dir}}` is a bare directory name, and the command runs in the parent
   directory. `create-vite` treats an absolute path as relative. With
   `/tmp/x/my-app`, it builds `tmp/x/my-app` inside the current directory, leaves
@@ -67,6 +72,10 @@ change the starter and break the overlay, as create-vite 9.4.0 did to Solid.
 - The command must skip the generator's own install, for example with
   `--skip-install`. The CLI then installs the framework's dependencies and the
   template's in one pass.
+- Some generators download the starter instead of shipping it in their package.
+  `create-astro` takes the starter's Git tag in `--ref`. `create-nuxt` has no
+  such flag, so the Nuxt template pins `nuxt` in `deps` and replaces the
+  starter's `app.vue` and `nuxt.config.ts`.
 - `create-next-app` refuses a directory that holds any file it did not create.
   So the CLI scaffolds first, before it writes any other file.
 
@@ -81,8 +90,9 @@ while `@builder.io/qwik` declares the peer `vite@">=5 <8"`. A plain
 ### `env.publicPrefix`
 
 The CLI decides which variables reach the browser from the lists in
-`src/constants.ts`. It puts the prefix only on those variables. The admin key,
-`TYPESENSE_API_KEY`, never gets the prefix, so a wrong prefix cannot expose it.
+`src/constants.ts`. It puts the prefix only on those variables. The CLI refuses to write
+`TYPESENSE_API_KEY` to the project. Local seed scripts retrieve the current key
+from the running Docker container.
 A wrong prefix makes the project ship an `undefined` key that fails without an
 error in the browser.
 
@@ -110,7 +120,7 @@ The Next.js overlay shows what a template contains:
 | `app/page.tsx` | The home page: the page for one collection, or the federated page for several. |
 | `app/collections/[name]/page.tsx` | The **Show all in &lt;collection&gt;** page: one collection with its facets, with the query kept. |
 | `app/search.module.css` | Styles for those pages. |
-| `scripts/seed.ts` | Drops the collection, creates it from the `schema` in the search config, imports the data, and restores the search key if it is gone. |
+| `scripts/seed.ts` | Rebuilds the books demo or upserts the local dataset and restores the search key if needed. |
 
 ## The search config
 
@@ -130,6 +140,13 @@ The UI of a template meets these rules:
   `role="alert"`. InstantSearch otherwise turns the error into zero hits.
 - A number shows as it is. `toLocaleString` would print a year as `2,008`.
 - The UI hides an image that fails to load.
+- On the page for one collection, the UI shows a sort menu from `sort` when it
+  has more than one entry, numeric filters from `ranges`, and page numbers
+  with `perPage` hits per page. A range with `stars: true` uses a four-stars-and-up
+  toggle. Other ranges use a shared two-handle slider with editable values. A sort's index name is
+  `<collection>/sort/<by>`, which the adapter turns into `sort_by`. A project
+  made before 0.3.0 has none of these fields: the UI then shows no sort menu and
+  no ranges, and 20 hits per page.
 - The search input is `<input type="search">`. The end-to-end check types into it.
 - With one collection, the home page is the page for that collection. With
   several, one query goes to all of them. The home page shows a section for
@@ -166,8 +183,16 @@ dashboard. The reference is the Next.js overlay, `app/search.module.css`.
 - The favicon is the official `favicon.png`. The manifest's `remove` list
   deletes the starter's own icon.
 - The facet checkbox is the Cloud checkbox: 1.35rem, a 0.375rem radius, pink
-  when checked, with a white check mark.
+  when checked, with a white check mark. Apply `facetOrder` with `transformItems`
+  to keep checked values visible without moving them ahead of higher counts.
 - Each hit shows its `display` fields as a `<dl>` of muted labels and values.
+- Mount the shared theme picker in the header navigation. System follows
+  `prefers-color-scheme`. Light and Dark override it. The helper stores the
+  preference locally and sets `data-ts-theme` on the document root. The dark
+  palette also inverts the logo to white.
+- A template that renders its own widgets, such as `solid` and `angular`, uses
+  InstantSearch's class names (`ais-SortBy-select`, `ais-RangeInput-*`,
+  `ais-Pagination-*`), so it shares the styles of the others.
 - The window title is `Search <name> | Typesense` for one collection, and
   `Search | Typesense` for the federated page.
 

@@ -1,6 +1,6 @@
 {
   "name": "create-typesense-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Scaffold a working Typesense search-as-you-type app in one command — server, schema, sample data, and a browser-safe search-only API key.",
   "type": "module",
   "license": "MIT",
@@ -22,7 +22,7 @@
     "data"
   ],
   "engines": {
-    "node": ">=22"
+    "node": "^22.23.4 || ^24.15.0 || >=26.0.0"
   },
   "keywords": [
     "typesense",
@@ -46,7 +46,9 @@
     "svelte",
     "sveltekit",
     "angular",
-    "vite"
+    "vite",
+    "astro",
+    "nuxt"
   ],
   "scripts": {
     "build": "tsc && chmod +x dist/index.js",
@@ -58,17 +60,20 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "e2e": "node scripts/e2e.mjs",
+    "generate": "node --no-warnings scripts/generate-seeds.mjs",
     "lint": "biome check",
     "prepare": "husky"
   },
   "dependencies": {
     "@clack/prompts": "^1.7.0",
     "execa": "^10.0.1",
-    "picocolors": "^1.1.1"
+    "picocolors": "^1.1.1",
+    "semver": "^7.8.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@types/node": "^26.1.2",
+    "@types/semver": "^7.8.0",
     "husky": "^9.1.7",
     "playwright": "^1.64.1",
     "typescript": "^7.0.2",

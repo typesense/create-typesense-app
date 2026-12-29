@@ -2,14 +2,25 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { COLLECTION_NAME } from '../constants.js'
 import { dataDir } from '../paths.js'
-import type { TypesenseClient } from '../util/typesense.js'
+import { type TypesenseClient, TypesenseError } from '../util/typesense.js'
 
 export const SCHEMA_FILE = 'books.schema.json'
 export const DATASET_FILE = 'books.jsonl'
 
 export interface CollectionSchema {
   name: string
-  fields: { name: string; type: string; facet?: boolean; optional?: boolean; index?: boolean }[]
+  fields: {
+    name: string
+    type: string
+    facet?: boolean
+    optional?: boolean
+    index?: boolean
+    sort?: boolean
+    infix?: boolean
+    locale?: string
+    num_dim?: number
+    embed?: { from?: string[] }
+  }[]
   default_sorting_field?: string
 }
 
@@ -31,26 +42,17 @@ export async function loadBooksSchema(): Promise<CollectionSchema> {
   return { ...parsed, name: COLLECTION_NAME }
 }
 
-export interface RecreateOutcome {
-  /** True when a collection was already there and had to be dropped first. */
-  replaced: boolean
-}
-
-/**
- * Drop-and-recreate rather than create-if-absent.
- *
- * A collection that already exists may have been made from an older schema, and
- * Typesense will not retrofit one. Recreating keeps a re-run honest: what is in
- * the collection always matches the schema on disk.
- */
-export async function recreateCollection(
-  client: TypesenseClient,
-  schema: CollectionSchema,
-): Promise<RecreateOutcome> {
-  const replaced = await client.collectionExists(schema.name)
-  if (replaced) {
-    await client.deleteCollection(schema.name)
+// Check ownership before writing even the demo config on an interrupted import.
+export async function demoCollectionExists(client: TypesenseClient, name: string) {
+  const current = await client.getCollection(name).catch((error: unknown) => {
+    if (error instanceof TypesenseError && error.status === 404) return undefined
+    throw error
+  })
+  if (!current) return false
+  if (current.name !== name || current.metadata?.['create-typesense-app'] !== 'books-demo') {
+    throw new Error(
+      'Refusing to overwrite an existing books collection. Resume with --data or use a new project.',
+    )
   }
-  await client.createCollection(schema)
-  return { replaced }
+  return true
 }

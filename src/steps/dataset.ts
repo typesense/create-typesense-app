@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { trimBookAuthors } from '../util/trimBookAuthors.js'
 import { DATASET_FILE } from './collection.js'
 
 /**
@@ -17,6 +18,7 @@ const DOWNLOAD_TIMEOUT_MS = 120_000
 export interface DatasetResult {
   /** Absolute path to the JSONL inside the user's project. */
   path: string
+  jsonl: string
   documents: number
   /** False when a previous run's copy was reused. */
   downloaded: boolean
@@ -27,6 +29,13 @@ export interface DatasetResult {
 export interface DatasetOptions {
   url?: string
   onProgress?: (message: string) => void
+}
+
+function normalizeBooks(text: string) {
+  return text
+    .split('\n')
+    .map((line) => (line.trim() ? JSON.stringify(trimBookAuthors(JSON.parse(line))) : line))
+    .join('\n')
 }
 
 export function countJsonlDocuments(text: string): number {
@@ -90,7 +99,13 @@ export async function ensureDataset(
   if (cached.trim() !== '') {
     const documents = countJsonlDocuments(cached)
     onProgress(`Reusing the ${documents} documents already in data/${DATASET_FILE}`)
-    return { path: destination, documents, downloaded: false, bytes: 0 }
+    return {
+      path: destination,
+      jsonl: normalizeBooks(cached),
+      documents,
+      downloaded: false,
+      bytes: 0,
+    }
   }
 
   onProgress(`Downloading ${DATASET_FILE}.gz from dl.typesense.org`)
@@ -130,12 +145,13 @@ export async function ensureDataset(
 
   // Validate before writing, so a bad payload leaves nothing behind.
   assertDatasetShape(jsonl, REQUIRED_DATASET_FIELDS)
+  jsonl = normalizeBooks(jsonl)
 
   await mkdir(dataDirectory, { recursive: true })
   await writeFile(destination, jsonl, 'utf8')
 
   const documents = countJsonlDocuments(jsonl)
-  return { path: destination, documents, downloaded: true, bytes: compressed.byteLength }
+  return { path: destination, jsonl, documents, downloaded: true, bytes: compressed.byteLength }
 }
 
 /**

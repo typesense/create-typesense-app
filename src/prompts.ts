@@ -1,5 +1,8 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { homedir } from 'node:os'
+import { prepareDataset, validateCollectionName, type Dataset } from './steps/importData.js'
+import { inferSearchConfig } from './steps/searchConfig.js'
 import {
   cancel,
   confirm,
@@ -28,12 +31,15 @@ import type { SearchConfig, SearchField } from './steps/searchConfig.js'
 import { waitForHealth } from './steps/server.js'
 import { hasRunState } from './util/state.js'
 import type { ProjectConfig, ServerConfig } from './config.js'
+import type { PackageManager } from './packageManager.js'
 import { resolveTemplateWithoutPrompting, type TemplateManifest } from './templates.js'
 import type { DockerStatus } from './util/docker.js'
 import { isPortInUse, nextFreePort } from './util/port.js'
 import { createTypesenseClient, type StoredAlias, type StoredCollection } from './util/typesense.js'
 
 export interface PromptOptions {
+  data?: Dataset
+  books?: boolean
   templates: TemplateManifest[]
   docker: DockerStatus
   cwd: string
@@ -48,6 +54,8 @@ export interface PromptOptions {
   collections?: string[]
   /** The existing server's admin key, from `--api-key-stdin` or the environment; never from a flag value. */
   adminKey?: string
+  /** From `--package-manager`, or the one that started the CLI. */
+  packageManager: PackageManager
 }
 
 /** Clack returns a symbol when the user hits Ctrl-C. Exit the way a shell expects. */
@@ -144,7 +152,11 @@ async function askTemplate(options: PromptOptions): Promise<TemplateManifest> {
   return options.templates.find((template) => template.id === id) as TemplateManifest
 }
 
-async function askServer(options: PromptOptions): Promise<ServerConfig> {
+type ServerTarget =
+  | Extract<ServerConfig, { kind: 'docker' }>
+  | { kind: 'byo'; url: string; flavour: 'existing' | 'cloud'; hint?: string }
+
+async function askServer(options: PromptOptions): Promise<ServerTarget> {
   const dockerHint = options.docker.available
     ? 'recommended'
     : `unavailable — ${options.docker.reason}`
@@ -181,21 +193,20 @@ async function askServer(options: PromptOptions): Promise<ServerConfig> {
     return { kind: 'docker', port: options.port }
   }
 
-  return askExistingServer(kind, options)
+  return askExistingServer(kind)
 }
 
 /**
- * The URL, key and collection of a server the developer already runs.
+ * The URL of a server the developer already runs.
  *
  * `hint` is printed above the key prompt, for the case where the CLI found the
  * server itself and can say where its key most likely is.
  */
 async function askExistingServer(
   kind: 'existing' | 'cloud',
-  options: Pick<PromptOptions, 'adminKey' | 'collections'>,
   defaultUrl = `http://localhost:${DEFAULT_PORT}`,
   hint?: string,
-): Promise<ServerConfig> {
+): Promise<ServerTarget> {
   const fallback = kind === 'cloud' ? '' : defaultUrl
   const url = unwrap(
     await text({
@@ -206,7 +217,7 @@ async function askExistingServer(
     }),
   )
   const serverUrl = (url || fallback).trim().replace(/\/+$/, '')
-  return askUntilKeyWorks(serverUrl, kind, options, hint)
+  return { kind: 'byo', url: serverUrl, flavour: kind, hint }
 }
 
 /**
@@ -215,28 +226,28 @@ async function askExistingServer(
  * environment is tried first, and asked for again if it fails.
  */
 async function askUntilKeyWorks(
-  url: string,
-  flavour: 'existing' | 'cloud',
-  options: Pick<PromptOptions, 'adminKey' | 'collections'>,
-  hint?: string,
+  { url, flavour, hint }: Extract<ServerTarget, { kind: 'byo' }>,
+  options: PromptOptions,
+  importing: boolean,
 ): Promise<ServerConfig> {
   let adminKey = options.adminKey
   if (adminKey === undefined) {
     if (hint) log.info(hint)
-    log.info(adminKeyNeeds())
+    log.info(
+      importing
+        ? 'The CLI uses your admin key to create the collection if needed, import documents and create a search-only key for the browser. It never saves the admin key.'
+        : adminKeyNeeds(),
+    )
   }
 
   for (;;) {
     adminKey ??= await askAdminKey()
-    const checked = await checkKey(url, flavour, adminKey, options.collections)
+    const checked = await checkKey(url, flavour, adminKey, options.collections, importing)
     if ('server' in checked) return checked.server
     if ('empty' in checked) {
       // The key works; a new key would not help. Keep it, and check again once
       // the developer has made a collection.
-      log.warn(
-        `There are no collections on ${url} yet. The search UI needs a collection with\n` +
-          'documents. Create one, for example in the Typesense Cloud dashboard.',
-      )
+      log.warn(emptyCollectionsMessage(url))
       const next = unwrap(
         await select({
           message: 'When the collection exists:',
@@ -266,10 +277,12 @@ async function checkKey(
   flavour: 'existing' | 'cloud',
   adminKey: string,
   named: string[] | undefined,
+  importing: boolean,
 ): Promise<{ server: ServerConfig } | { empty: true } | { message: string }> {
   try {
     // Before the picker, so a wrong key does not cost a round of choices.
     await checkAdminKey(url, adminKey)
+    if (importing) return { server: { kind: 'byo', flavour, url, adminKey, collections: [] } }
     // With --collections, the run does not need to list collections.
     let collections = named
     if (collections === undefined) {
@@ -414,12 +427,17 @@ export async function reviewSearchConfig(
     }),
   )
 
-  return buildSearchConfig(fields, {
-    queryBy,
-    facets,
-    title,
-    image: imageChoice === '' ? null : imageChoice,
-  })
+  // The review covers what to search and show. Sort, ranges and page size keep
+  // their inferred values, and the developer can edit them in the file.
+  return {
+    ...search,
+    ...buildSearchConfig(fields, {
+      queryBy,
+      facets,
+      title,
+      image: imageChoice === '' ? null : imageChoice,
+    }),
+  }
 }
 
 /**
@@ -442,16 +460,22 @@ export function searchConfigChoices(fields: SearchField[]): {
   }
 }
 
-/** The search config from the review's answers. Every other field is shown in the hit. */
+/** The search config from the review's answers. Keep the popularity count out of the hit. */
 export function buildSearchConfig(
   fields: SearchField[],
-  answers: Omit<SearchConfig, 'display'>,
-): SearchConfig {
+  answers: Pick<SearchConfig, 'queryBy' | 'facets' | 'title' | 'image'>,
+): Pick<SearchConfig, 'queryBy' | 'facets' | 'title' | 'image' | 'display'> {
   return {
     ...answers,
     display: fields
       .map((field) => field.name)
-      .filter((name) => name !== '.*' && name !== answers.title && name !== answers.image),
+      .filter(
+        (name) =>
+          name !== '.*' &&
+          name !== 'ratings_count' &&
+          name !== answers.title &&
+          name !== answers.image,
+      ),
   }
 }
 
@@ -469,14 +493,9 @@ export function portAction(inUse: boolean, typesense: boolean, interactive: bool
  *
  * A Typesense already on the port can be reused, with its admin key, as an existing
  * server; anything else means moving to the next free port. `--yes` moves
- * without asking. The template only names the env file in the key hint.
+ * without asking.
  */
-export async function settleLocalServer(
-  port: number,
-  interactive: boolean,
-  template: TemplateManifest,
-  options: Pick<PromptOptions, 'adminKey' | 'collections'> = {},
-): Promise<ServerConfig> {
+async function settleLocalServer(port: number, interactive: boolean): Promise<ServerTarget> {
   const inUse = await isPortInUse(port)
   const typesense =
     inUse &&
@@ -504,9 +523,8 @@ export async function settleLocalServer(
     if (choice === 'reuse') {
       return askExistingServer(
         'existing',
-        options,
         `http://localhost:${port}`,
-        `If an earlier create-typesense-app run started it, its admin key is ${ADMIN_KEY_VAR} in that project's ${template.env.file}.`,
+        'Use the admin key for the existing server.',
       )
     }
   } else {
@@ -523,30 +541,129 @@ export async function settleLocalServer(
   return { kind: 'docker', port: next }
 }
 
-export async function runPrompts(options: PromptOptions): Promise<ProjectConfig> {
-  if (!options.docker.available) {
+export async function confirmImport(name: string, overwrite: boolean): Promise<boolean> {
+  if (overwrite) {
+    log.warn(
+      `Collection "${name}" already exists. Upserting will overwrite documents with matching IDs. Fields missing from the file will be removed from those documents. Other documents stay unchanged. Rows without IDs create new documents.`,
+    )
+  }
+  return unwrap(
+    await confirm({
+      message: overwrite ? `Upsert documents into "${name}"?` : `Import into ${name}?`,
+      initialValue: !overwrite,
+    }),
+  )
+}
+
+async function askData(kind: ServerTarget['kind'], cwd: string): Promise<Dataset | undefined> {
+  const source = unwrap(
+    await select({
+      message: 'What would you like to search?',
+      options: [
+        {
+          value: 'default',
+          label: kind === 'docker' ? 'Use the sample books dataset' : 'Search existing collections',
+        },
+        {
+          value: 'file',
+          label: 'Import a JSON or JSONL file',
+          hint:
+            kind === 'docker'
+              ? 'creates a new collection'
+              : 'create a collection or upsert documents',
+        },
+      ],
+    }),
+  )
+  if (source !== 'file') return
+
+  for (;;) {
+    const input = unwrap(
+      await text({
+        message: 'Path to your JSON or JSONL file',
+        placeholder: './products.json',
+        validate: (value) => (value?.trim() ? undefined : 'Enter a file path.'),
+      }),
+    )
+      .trim()
+      .replace(/^(['"])(.*)\1$/, '$2')
+    const file = input.startsWith('~/')
+      ? path.resolve(homedir(), input.slice(2))
+      : path.resolve(cwd, input)
+    let data: Dataset
+    try {
+      if (!statSync(file).isFile()) throw new Error('Choose a file, not a directory.')
+      data = await prepareDataset(file)
+      inferSearchConfig(data.schema, data.samples)
+    } catch (error) {
+      log.warn(error instanceof Error ? error.message : String(error))
+      continue
+    }
+    const name = data.schema.name
+    data.schema.name =
+      unwrap(
+        await text({
+          message: 'Collection name',
+          placeholder: name,
+          defaultValue: name,
+          validate: (value) => validateCollectionName(value?.trim() || name),
+        }),
+      ).trim() || name
+    return data
+  }
+}
+
+export async function resolveProject(
+  options: PromptOptions,
+  yes: boolean,
+): Promise<{ config: ProjectConfig; data?: Dataset }> {
+  const defaults = yes ? resolveDefaults(options) : undefined
+  if (!yes && !options.docker.available) {
     log.warn(`Docker not usable: ${options.docker.reason}`)
     log.info('You can still use a Typesense server that you already run.')
+    if (options.data && !options.serverUrl)
+      throw new Error('Start Docker or specify --server-url to import your data.')
   }
 
-  const projectName = await askProjectName(options)
-  const template = await askTemplate(options)
-  const server =
-    options.serverUrl === undefined
-      ? await askServer(options)
-      : await askUntilKeyWorks(options.serverUrl, serverFlavour(options.serverUrl), options)
+  const projectName = defaults?.projectName ?? (await askProjectName(options))
+  const template = defaults?.template ?? (await askTemplate(options))
+  const targetDir = path.resolve(options.cwd, projectName)
+  let target: ServerTarget
+  if (defaults) target = defaults.server
+  else if (options.serverUrl)
+    target = { kind: 'byo', url: options.serverUrl, flavour: serverFlavour(options.serverUrl) }
+  else if (options.data) target = { kind: 'docker', port: options.port }
+  else target = await askServer(options)
 
+  // Resolve reuse first. A running local server has the same choices as a remote one.
+  if (target.kind === 'docker' && !hasRunState(targetDir))
+    target = await settleLocalServer(target.port, !yes && !options.data)
+
+  const data =
+    yes || options.data || options.collections || options.books
+      ? options.data
+      : await askData(target.kind, options.cwd)
+  const server =
+    target.kind === 'docker'
+      ? target
+      : (defaults?.server ?? (await askUntilKeyWorks(target, options, !!data)))
   return {
-    projectName,
-    targetDir: path.resolve(options.cwd, projectName),
-    template,
-    server,
+    config: { projectName, targetDir, template, server, packageManager: options.packageManager },
+    data,
   }
 }
 
 /** A Typesense Cloud cluster is any host under typesense.net. */
 export function serverFlavour(url: string): 'cloud' | 'existing' {
   return /\.typesense\.net$/.test(new URL(url).hostname) ? 'cloud' : 'existing'
+}
+
+export function emptyCollectionsMessage(url: string): string {
+  const guidance =
+    serverFlavour(url) === 'cloud'
+      ? 'Use the Typesense Cloud dashboard to create a collection and import documents.'
+      : 'Use the Typesense API to create a collection and import documents on this server.'
+  return `There are no collections on ${url} yet.\n${guidance}`
 }
 
 /** `--server-url` settles the server; the key comes from the environment, stdin or a prompt. */
@@ -591,6 +708,7 @@ export function resolveDefaults(options: PromptOptions): ProjectConfig {
       targetDir,
       template,
       server: existingServerFromFlags(options, options.adminKey),
+      packageManager: options.packageManager,
     }
   }
 
@@ -606,5 +724,6 @@ export function resolveDefaults(options: PromptOptions): ProjectConfig {
     targetDir,
     template,
     server: { kind: 'docker', port: options.port },
+    packageManager: options.packageManager,
   }
 }

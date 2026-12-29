@@ -1,11 +1,16 @@
+import { authorOrder, facetOrder } from './facetOrder.js'
 import './style.css'
+import { mountTheme } from './theme.js'
+import { numericRange } from './range.js'
 import instantsearch from 'instantsearch.js'
 import {
   configure,
   hits,
   index,
+  pagination,
   refinementList,
   searchBox,
+  sortBy,
   stats,
 } from 'instantsearch.js/es/widgets'
 import { collections, searchClient } from './typesense.js'
@@ -56,7 +61,7 @@ function hitTemplate(search) {
         />`
       }
       <div class="hit-body">
-        <h2 class="title">${components.Highlight({ attribute: search.title, hit })}</h2>
+        <h2 class="title">${search.title.includes('.') && Object.hasOwn(hit, search.title) ? format(hit[search.title]) : components.Highlight({ attribute: search.title, hit })}</h2>
         <dl class="fields">
           ${details.map(
             ([field, value]) =>
@@ -101,6 +106,7 @@ for (const [text, href] of [
   link.href = href
   nav.append(link)
 }
+mountTheme(nav)
 topbar.append(home, nav)
 
 const page = element('main', 'content')
@@ -145,9 +151,13 @@ if (selected !== undefined) {
     page.append(back)
   }
 
-  const facets = config.facets.length > 0
-  const layout = element('div', facets ? 'layout' : undefined)
-  if (facets) {
+  // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
+  // project's config has none of them.
+  const ranges = config.ranges ?? []
+  const sort = config.sort ?? []
+  const withSidebar = config.facets.length > 0 || ranges.length > 0
+  const layout = element('div', withSidebar ? 'layout' : undefined)
+  if (withSidebar) {
     const sidebar = element('aside', 'sidebar')
     for (const field of config.facets) {
       const section = element('section')
@@ -159,6 +169,7 @@ if (selected !== undefined) {
           container,
           attribute: field,
           limit: 8,
+          transformItems: field === 'authors' ? authorOrder : facetOrder,
           searchable: true,
           searchablePlaceholder: `Filter ${label(field).toLowerCase()}`,
           cssClasses: {
@@ -171,24 +182,54 @@ if (selected !== undefined) {
         }),
       ])
     }
+    for (const option of ranges) {
+      const section = element('section')
+      const container = element('div')
+      section.append(element('h2', 'facet-heading', option.label), container)
+      sidebar.append(section)
+      search.addWidgets([numericRange(container, option)])
+    }
     layout.append(sidebar)
   }
 
   const results = element('section')
+  const resultsBar = element('div', 'results-bar')
   const statsContainer = element('div')
+  const sortContainer = element('div')
   const hitsContainer = element('div')
-  results.append(statsContainer, hitsContainer)
+  const paginationContainer = element('div')
+  resultsBar.append(statsContainer)
+  if (sort.length > 1) {
+    const control = element('label', 'sortControl')
+    control.append(element('span', '', 'Sort by:'), sortContainer)
+    resultsBar.append(control)
+  }
+  results.append(resultsBar, hitsContainer, paginationContainer)
   layout.append(results)
   page.append(layout)
 
   search.addWidgets([
+    configure({ hitsPerPage: config.perPage ?? 20 }),
     stats({ container: statsContainer, cssClasses: { root: 'stats' } }),
     hits({
       container: hitsContainer,
       cssClasses: hitClasses,
       templates: { item: hitTemplate(config) },
     }),
+    pagination({ container: paginationContainer, padding: 2 }),
   ])
+  if (sort.length > 1) {
+    search.addWidgets([
+      sortBy({
+        container: sortContainer,
+        // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+        items: sort.map(({ label: text, by }) => ({
+          label: text,
+          value: by === null ? selected.name : `${selected.name}/sort/${by}`,
+        })),
+      }),
+    ])
+  }
 } else {
   const links = []
   for (const { name, search: config } of collections) {

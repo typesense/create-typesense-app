@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>create-typesense-app</title>
-<meta name="claude:search" content="The website for create-typesense-app, a command-line tool that scaffolds a Typesense search UI in eight frameworks. A white first screen with a black pill navigation bar plays the CLI in a terminal, then types a misspelled query into the generated search page and shows the corrected results. Below are a lime figures band, an interactive config diagram, the key model and agent usage, in indigo, lime and black. It reads like a bold developer tool landing page.">
-<meta name="description" content="Scaffold a typo-tolerant Typesense search UI in your framework with one command.">
+<meta name="description" content="Build a Typesense search UI in ten frameworks. Import JSON or JSONL, search existing collections, or try a sample dataset with Docker.">
 <meta property="og:title" content="create-typesense-app">
 <meta property="og:description" content="A search UI that forgives typos, in one command.">
 <meta property="og:image" content="https://typesense.github.io/create-typesense-app/assets/output.png">
@@ -50,8 +49,12 @@
           <p class="app-sub">Misspell it on purpose. Typesense corrects typos as you type.</p>
           <div class="app-search a-queryBy"><span id="q"></span><span class="caret"></span></div>
           <div class="app-body">
-            <div class="app-facets a-facets"><b>Authors</b><ul id="facets"></ul></div>
-            <div><p class="app-count" id="count"></p><ol class="hits" id="hits"></ol></div>
+            <div class="app-facets a-facets"><b>Authors</b><ul id="facets"></ul>
+              <b>Publication year</b>
+              <div class="year-boxes"><span>From<strong>1997</strong></span>–<span>To<strong>2016</strong></span></div><div class="rail"></div>
+              <b>Average rating</b><span class="stars">★★★★☆</span> &amp; Up
+            </div>
+            <div><div class="app-tools"><p class="app-count" id="count"></p><span class="order">⇅ &nbsp; Relevance &nbsp; ⌄</span></div><ol class="hits" id="hits"></ol></div>
           </div>
         </div>
       </div>
@@ -63,23 +66,28 @@
   <div class="fig-row">
     <p><strong>0</strong> admin keys in the browser</p>
     <p><strong>1</strong> command to a running app</p>
-    <p><strong>8</strong> frameworks</p>
+    <p><strong>10</strong> frameworks</p>
   </div>
 </section>
 
 <main>
 
 <section class="band paths">
-  <h2>Start with sample data, or bring your own server.</h2>
+  <h2>What would you like to search?</h2>
   <div class="path-grid">
     <article class="path">
+      <h3>A JSON or JSONL file</h3>
+      <p>Save <a href="assets/products.json" download>products.json</a> or use your own file. The CLI infers a schema and previews the filters before import.</p>
+      <div class="cmd"><code>npx create-typesense-app@latest my-store --data ./products.json</code><button type="button" class="copy">Copy</button></div>
+    </article>
+    <article class="path">
       <h3>Sample data</h3>
-      <p>Typesense runs in Docker with a sample books dataset.</p>
+      <p>Choose Docker and the sample books dataset. Try searching for <code>hary potr</code> and filter by year or rating.</p>
       <div class="cmd"><code>npx create-typesense-app@latest</code><button type="button" class="copy">Copy</button></div>
     </article>
     <article class="path">
       <h3>Your server or Typesense Cloud</h3>
-      <p>No Docker. The CLI reads your schemas and builds the same page.</p>
+      <p>Search existing collections or import a file. For a matching collection, the CLI asks before replacing documents with the same IDs.</p>
       <div class="cmd"><code>npx create-typesense-app@latest --server-url https://xyz.a1.typesense.net</code><button type="button" class="copy">Copy</button></div>
     </article>
   </div>
@@ -97,12 +105,25 @@
   <button type="button" data-k="title">"title"</button>: "title",
   <button type="button" data-k="image">"image"</button>: "image_url",
   <button type="button" data-k="display">"display"</button>: ["authors", "publication_year",
-              "average_rating", "ratings_count"]
+              "average_rating"],
+  <button type="button" data-k="ranges">"ranges"</button>: [
+    { "field": "publication_year",
+      "label": "Publication year", "type": "int32" }
+  ],
+  <button type="button" data-k="sort">"sort"</button>: [
+    { "label": "Relevance", "by": null },
+    { "label": "Popularity",
+      "by": "ratings_count:desc" }
+  ]
 }</code></pre>
     <div class="mini" id="mini">
       <div class="a-queryBy m-search">hary potr</div>
+      <div class="app-tools">
+        <div class="a-ranges mini-year">Publication year · 1997 – 2016<div class="rail"></div></div>
+        <span class="a-sort order">⇅ &nbsp; Relevance &nbsp; ⌄</span>
+      </div>
       <div class="m-body">
-        <div class="a-facets m-facets"><b>Authors</b><span>J.K. Rowling <em>10</em></span><span>Mary GrandPré <em>8</em></span><span>Shawn E. Klein <em>1</em></span></div>
+        <div class="a-facets m-facets"><b>Authors</b><span>J.K. Rowling <em>12</em></span><span>Mary GrandPré <em>8</em></span><span>Bob McCabe <em>1</em></span></div>
         <div class="m-hit">
           <div class="a-image m-cover cover" data-i="0"></div>
           <div>
@@ -117,16 +138,16 @@
 </section>
 
 <section class="band keys">
-  <h2>Your admin key stays on your machine.</h2>
+  <h2>The browser gets a search-only key.</h2>
   <div class="env">
     <div class="env-side">
       <p class="env-label">Sent to the browser</p>
       <ul id="env-public"></ul>
     </div>
     <div class="env-side locked">
-      <p class="env-label">Never sent</p>
+      <p class="env-label">Kept out of browser code</p>
       <ul><li><code>TYPESENSE_API_KEY</code></li></ul>
-      <p class="env-small">The browser gets a search-only key, scoped to your collections.</p>
+      <p class="env-small">The CLI uses the admin key during setup. The generated app can only search the collections you choose.</p>
     </div>
   </div>
 </section>
@@ -135,7 +156,7 @@
   <div class="agent-grid">
     <div>
       <h2>Agents can run it too.</h2>
-      <p><code>--yes</code> skips every prompt. The key comes from <code>TYPESENSE_API_KEY</code>, never the command line.</p>
+      <p><code>--yes</code> skips the prompts. Set <code>TYPESENSE_API_KEY</code> in your shell for an existing server. The CLI writes the schema, commands and file map to <code>AGENTS.md</code> and links to it from <code>CLAUDE.md</code>.</p>
     </div>
     <div class="cmd dark" id="agent-cmd"><code></code><button type="button" class="copy">Copy</button></div>
   </div>
@@ -150,7 +171,7 @@
   </div>
   <div class="foot">
     <img src="assets/typesense-logo-dark.svg" width="138" height="28" alt="Typesense">
-    <p>MIT License. Version 0.2.0. Node.js 22 or later.</p>
+    <p>MIT License. Version 0.3.0. Requires Node.js 22.x (22.23.4+), 24.x (24.15.0+), or 26+.</p>
     <p class="links">
       <a href="https://github.com/typesense/create-typesense-app#readme">Docs</a>
       <a href="https://github.com/typesense/create-typesense-app/issues">Issues</a>

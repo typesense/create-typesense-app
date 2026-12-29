@@ -1,11 +1,16 @@
+import { authorOrder, facetOrder } from './facetOrder.js'
 import { component$, useSignal, useVisibleTask$ } from '@builder.io/qwik'
+import { mountTheme } from './theme.js'
+import { numericRange } from './range.js'
 import instantsearch from 'instantsearch.js'
 import {
   configure,
   hits,
   index,
+  pagination,
   refinementList,
   searchBox,
+  sortBy,
   stats,
 } from 'instantsearch.js/es/widgets'
 import { collections, searchClient } from './typesense.js'
@@ -61,7 +66,7 @@ function hitsWidget(container, { name, search }) {
             />`
           }
           <div class="hit-body">
-            <h2 class="title">${components.Highlight({ hit, attribute: search.title })}</h2>
+            <h2 class="title">${search.title.includes('.') && Object.hasOwn(hit, search.title) ? format(hit[search.title]) : components.Highlight({ hit, attribute: search.title })}</h2>
             <dl class="fields">
               ${details.map(
                 ([field, value]) =>
@@ -93,6 +98,7 @@ export const App = component$(() => {
   useVisibleTask$(({ cleanup }) => {
     const root = rootEl.value
     const find = (selector) => root.querySelector(selector)
+    cleanup(mountTheme(find('nav')))
     // The root index carries the query; on the federated page every section is an index().
     const rootIndex = only?.name ?? collections[0].name
 
@@ -116,13 +122,32 @@ export const App = component$(() => {
     ])
 
     if (only !== undefined) {
+      const sort = only.search.sort ?? []
       search.addWidgets([
+        configure({ hitsPerPage: only.search.perPage ?? 20 }),
         stats({ container: find('[data-stats]'), cssClasses: { root: 'stats' } }),
+        ...(only.search.ranges ?? []).map((option) =>
+          numericRange(find(`[data-range="${CSS.escape(option.field)}"]`), option),
+        ),
+        ...(sort.length > 1
+          ? [
+              sortBy({
+                container: find('[data-sort]'),
+                // The adapter reads the sort from the index name: <collection>/sort/<sort_by>.
+                items: sort.map(({ label: text, by }) => ({
+                  label: text,
+                  value: by === null ? only.name : `${only.name}/sort/${by}`,
+                })),
+              }),
+            ]
+          : []),
+        pagination({ container: find('[data-pagination]'), padding: 2 }),
         ...only.search.facets.map((field) =>
           refinementList({
             container: find(`[data-facet="${CSS.escape(field)}"]`),
             attribute: field,
             limit: 8,
+            transformItems: field === 'authors' ? authorOrder : facetOrder,
             searchable: true,
             searchablePlaceholder: `Filter ${label(field).toLowerCase()}`,
             cssClasses: {
@@ -171,7 +196,10 @@ export const App = component$(() => {
     cleanup(() => search.dispose())
   })
 
-  const facets = only !== undefined && only.search.facets.length > 0
+  // `sort`, `ranges` and `perPage` came with create-typesense-app 0.3.0; an older
+  // project's config has none of them.
+  const ranges = only?.search.ranges ?? []
+  const withSidebar = only !== undefined && (only.search.facets.length > 0 || ranges.length > 0)
 
   return (
     <div class="page" ref={rootEl}>
@@ -217,8 +245,8 @@ export const App = component$(() => {
                 ← All collections
               </a>
             )}
-            <div class={facets ? 'layout' : undefined}>
-              {facets && (
+            <div class={withSidebar ? 'layout' : undefined}>
+              {withSidebar && (
                 <aside class="sidebar">
                   {only.search.facets.map((field) => (
                     <section key={field}>
@@ -226,11 +254,27 @@ export const App = component$(() => {
                       <div data-facet={field} />
                     </section>
                   ))}
+                  {ranges.map(({ field, label: heading }) => (
+                    <section key={`range-${field}`}>
+                      <h2 class="facet-heading">{heading}</h2>
+                      <div data-range={field} />
+                    </section>
+                  ))}
                 </aside>
               )}
               <section>
-                <div data-stats />
+                <div class="results-bar">
+                  <div data-stats />
+                  {(only.search.sort ?? []).length > 1 && (
+                    // biome-ignore lint/a11y/noLabelWithoutControl: InstantSearch renders the nested select
+                    <label class="sortControl">
+                      <span>Sort by:</span>
+                      <div data-sort />
+                    </label>
+                  )}
+                </div>
                 <div data-hits />
+                <div data-pagination />
               </section>
             </div>
           </>
